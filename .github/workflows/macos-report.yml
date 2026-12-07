@@ -28,7 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      POST: ${{ github.event_name == 'workflow_dispatch' && inputs.post || 'true' }}
+      # Not "&& inputs.post || 'true'": with the box unticked that still comes out as 'true' and posts.
+      POST: ${{ github.event_name != 'workflow_dispatch' || inputs.post }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
