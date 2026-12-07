@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error: a plain ES module in scripts/, used by the monthly workflow; tests are not type-checked in the build.
-import { pickIssue, summarize } from "../scripts/macos-report.mjs";
+import { api, pickIssue, summarize } from "../scripts/macos-report.mjs";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
@@ -131,5 +131,38 @@ describe("pickIssue", () => {
 
   it("returns null when there is none", () => {
     expect(pickIssue([{ number: 1, title: "x" }])).toBeNull();
+  });
+});
+
+describe("the report reading the GitHub API", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answering = (...statuses: number[]) => {
+    const fake = vi.fn(async () => new Response("{\"ok\":1}", { status: statuses.shift() ?? 200 }));
+    vi.stubGlobal("fetch", fake);
+    return fake;
+  };
+
+  it("tries a read again after a gateway error", async () => {
+    const fake = answering(502, 503, 200);
+    await expect(api("/x", {}, 0)).resolves.toEqual({ ok: 1 });
+    expect(fake).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up after three tries", async () => {
+    const fake = answering(502, 502, 502, 502);
+    await expect(api("/x", {}, 0)).rejects.toThrow("failed: 502");
+    expect(fake).toHaveBeenCalledTimes(3);
+  });
+
+  it("never repeats a write, so a comment cannot be posted twice", async () => {
+    const fake = answering(502);
+    await expect(api("/x", { method: "POST" }, 0)).rejects.toThrow("failed: 502");
+    expect(fake).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not repeat a request that was simply refused", async () => {
+    const fake = answering(404);
+    await expect(api("/x", {}, 0)).rejects.toThrow("failed: 404");
+    expect(fake).toHaveBeenCalledTimes(1);
   });
 });

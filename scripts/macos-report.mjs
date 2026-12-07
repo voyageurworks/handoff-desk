@@ -104,18 +104,26 @@ export function pickIssue(issues) {
   return hit ? hit.number : null;
 }
 
-async function api(path, init = {}) {
-  const res = await fetch(`https://api.github.com${path}`, {
-    ...init,
-    headers: {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": "2022-11-28",
-      ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
-      ...(init.headers ?? {}),
-    },
-  });
-  if (!res.ok) throw new Error(`GitHub API ${init.method ?? "GET"} ${path.split("?")[0]} failed: ${res.status}`);
-  return res.json();
+// A read that meets a passing server error is tried again: the report makes many requests, and one 502 once lost the whole
+// month. A write is never repeated, so a comment cannot be posted twice.
+export async function api(path, init = {}, pauseMs = 5000) {
+  const tries = (init.method ?? "GET") === "GET" ? 3 : 1;
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`https://api.github.com${path}`, {
+      ...init,
+      headers: {
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+        ...(init.headers ?? {}),
+      },
+    });
+    if (res.ok) return res.json();
+    if (attempt >= tries || ![500, 502, 503, 504].includes(res.status)) {
+      throw new Error(`GitHub API ${init.method ?? "GET"} ${path.split("?")[0]} failed: ${res.status}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, pauseMs * attempt));
+  }
 }
 
 async function main() {
