@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "generated": "2026-12-07",
+  "status": "QUIET",
+  "passed": 235,
+  "failed": 0,
+  "noRunner": 35,
+  "unverifiedRuns": 0,
+  "recommendClose": false
+}
