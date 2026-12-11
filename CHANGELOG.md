@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+No change to what the tools do, and the text of every result is unchanged.
+
+- **Clearer tool descriptions.** All ten descriptions now open with what the tool does, say when to use it and which sibling to use instead (send or status; list, pending or inbox; read or wait; inbox_reply or answer), what it returns and what it writes or pushes. Every parameter now has its own description in the input schema (before, only `request` had one).
+- **Output schemas.** Every tool now declares an output schema with a description for each field, and each result also carries the same data as `structuredContent`, checked against that schema. For `handoff_list` and `handoff_pending`, whose text is a list, the structured form is `{ items, stale? }`. Fields are documented loosely, so a field added later never makes an older client reject a result. New tests call all ten tools through the SDK client, which rejects a result that does not match its schema.
+- README: the Glama score badge, and a short section on the server's [Glama listing](https://glama.ai/mcp/servers/voyageurworks/handoff-desk).
+
 ## 1.2.4 (2026-11-09)
 
 Additive only: the existing tools, their results and the note format are unchanged.
