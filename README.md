@@ -12,6 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522-339933.svg)](package.json)
 [![Claude Code: verified with mcp-proof](proof/badges/claude-code.svg)](proof/table.md)
+[![voyageurworks/handoff-desk MCP server](https://glama.ai/mcp/servers/voyageurworks/handoff-desk/badges/score.svg)](https://glama.ai/mcp/servers/voyageurworks/handoff-desk)
 
 `handoff-desk` is a small [MCP](https://modelcontextprotocol.io) server that runs on your computer. When you tell Claude Code, Cursor, Codex or another MCP client to "hand this to my agent", it writes a markdown note into a folder you own, optionally emails the agent a heads-up, and later reads the agent's reply from the same note.
 
@@ -171,6 +172,10 @@ handoff-desk is built for these three. In each, the assistant uses the same tool
 | Set up | `claude mcp add` | `install --client cursor`, or `mcp.json` | `codex mcp add`, or `config.toml` |
 | What has been run | The real client connected to the server (Windows 11) | The config is launched by a test and the install command is tested on a copy of Cursor's settings file; **the Cursor app itself has not been run** | The real client started the server, called `handoff_send`, a note was created, answered and read back (a scripted stand-in model, Windows 11) |
 | Good to know | | | Codex asks before calling `handoff_send`; approve it, or pre-approve it in `config.toml` ([docs/clients.md](docs/clients.md#codex)) |
+
+## On Glama
+
+handoff-desk is listed in the [Glama MCP directory](https://glama.ai/mcp/servers/voyageurworks/handoff-desk). There you can browse its ten tools and their quality score, and try the server online in the [MCP Inspector](https://glama.ai/mcp/inspector) before you install anything.
 
 ## Connect your client
 
