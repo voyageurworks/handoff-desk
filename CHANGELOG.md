@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.6 (2026-12-12)
 
 - `handoff_read` now says which doorbells rang for an item and which chat doorbells are still being retried (`doorbells`), when the item was sent from this computer.
 - Tool descriptions open with whose side each tool is for (sender or answering agent), and spell out how the three listings differ.
