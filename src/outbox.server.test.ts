@@ -130,6 +130,25 @@ describe("the outbox in handoff_send", () => {
     expect(net.calls.filter(call => call.url.includes("telegram"))).toHaveLength(1);
   });
 
+  it("handoff_read shows which doorbells rang and which are still being retried", async () => {
+    const { send, connect } = await setup();
+    const client = await connect(network({ telegram: 503, slack: 200 }).fetchImpl, () => t0);
+    await send(client);
+    const read = JSON.parse(text(await client.callTool({ name: "handoff_read", arguments: { id: 1 } })));
+    expect(read.doorbells.notified).toEqual(["slack"]);
+    expect(read.doorbells.retrying).toEqual({ channels: ["telegram"], attempts: 1, nextAttemptAt: new Date(t0.getTime() + BACKOFF_MS[0]).toISOString() });
+  });
+
+  it("handoff_read records a doorbell that rang on a later re-send, and drops `retrying` once it did", async () => {
+    const { send, connect } = await setup();
+    await send(await connect(network({ telegram: 503, slack: 200 }).fetchImpl, () => t0));
+    const later = await connect(network({ telegram: 200, slack: 200 }).fetchImpl, () => new Date(t0.getTime() + BACKOFF_MS[0] + 1));
+    await send(later, "Another one");
+    const read = JSON.parse(text(await later.callTool({ name: "handoff_read", arguments: { id: 1 } })));
+    expect(read.doorbells.notified.slice().sort()).toEqual(["slack", "telegram"]);
+    expect(read.doorbells).not.toHaveProperty("retrying");
+  });
+
   it("never lets a broken outbox break a send", async () => {
     const { send, connect, config } = await setup();
     const { writeFile, mkdir } = await import("node:fs/promises");

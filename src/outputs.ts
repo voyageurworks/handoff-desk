@@ -56,7 +56,16 @@ export const listOutput = z.looseObject({
   stale,
 });
 
-export const readOutput = item;
+export const readOutput = item.extend({
+  doorbells: z.looseObject({
+    notified: z.array(z.string()).optional().describe("The doorbells that have rung for this item so far, as recorded on this computer: email, telegram, slack, openclaw."),
+    retrying: z.looseObject({
+      channels: z.array(z.string()).describe("The chat doorbells still being tried again: telegram, slack."),
+      attempts: z.number().int().describe("How many tries so far."),
+      nextAttemptAt: z.string().describe("When the next try is due, as an ISO time."),
+    }).optional().describe("Present while a chat doorbell that failed is still being retried."),
+  }).optional().describe("Delivery as recorded on this computer when the item was sent from it; absent for items sent elsewhere."),
+});
 
 export const waitOutput = z.looseObject({
   item: item.describe("The item as it stands now."),
