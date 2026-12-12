@@ -120,3 +120,50 @@ export async function flushOutbox(dir: string, attempt: (entry: OutboxEntry) => 
   }
   return { resent };
 }
+
+const RUNG_FILE = "rung.json";
+/** How many items' doorbell records are kept; older ones are dropped, oldest id first. */
+const RUNG_KEEP = 500;
+export type RungRecord = Record<string, string[]>;
+
+async function readRung(dir: string): Promise<RungRecord> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path.join(dir, RUNG_FILE), "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed as Record<string, unknown>).filter(([key, value]) => /^\d+$/.test(key) && Array.isArray(value) && value.every(v => typeof v === "string")) as Array<[string, string[]]>);
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Remembers which doorbells rang for an item, so handoff_read can say so later. Lives next to the outbox, on this computer
+ * only. Merges with what is already recorded. Never throws: a lost record only means handoff_read can't say.
+ */
+export async function recordRung(dir: string, id: number, channels: string[]): Promise<void> {
+  try {
+    await mkdir(dir, { recursive: true });
+    await locked(dir, async () => {
+      const record = await readRung(dir);
+      record[String(id)] = [...new Set([...(record[String(id)] ?? []), ...channels])];
+      const ids = Object.keys(record).map(Number).sort((a, b) => a - b);
+      for (const old of ids.slice(0, Math.max(0, ids.length - RUNG_KEEP))) delete record[String(old)];
+      const target = path.join(dir, RUNG_FILE);
+      const temporary = `${target}.${process.pid}.tmp`;
+      await writeFile(temporary, `${JSON.stringify(record)}\n`, "utf8");
+      await rename(temporary, target);
+    });
+  } catch {
+    // A full disk or a stuck lock must never break a send.
+  }
+}
+
+/** What this computer knows about an item's doorbells: which rang, and which chat doorbells are still being retried. */
+export async function doorbellsFor(dir: string, id: number): Promise<{ notified?: string[]; retrying?: { channels: Channel[]; attempts: number; nextAttemptAt: string } }> {
+  const [record, entries] = await Promise.all([readRung(dir), read(dir)]);
+  const entry = entries.find(candidate => candidate.id === id);
+  return {
+    ...(record[String(id)] ? { notified: record[String(id)] } : {}),
+    ...(entry ? { retrying: { channels: entry.channels, attempts: entry.attempts, nextAttemptAt: entry.nextAttemptAt } } : {}),
+  };
+}
