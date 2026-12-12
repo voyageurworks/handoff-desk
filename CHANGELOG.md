@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.5 (2026-12-11)
 
 No change to what the tools do, and the text of every result is unchanged.
 
