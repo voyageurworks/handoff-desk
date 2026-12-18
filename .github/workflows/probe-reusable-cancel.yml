@@ -1,0 +1,16 @@
+name: probe reusable cancel
+# Temporary: a called workflow whose job is cancelled by timeout; caller uses continue-on-error.
+on:
+  push:
+    branches: [cursor/macos-no-runner-not-failure-1d19]
+permissions:
+  contents: read
+jobs:
+  ok:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo ok
+  called:
+    continue-on-error: true
+    uses: ./.github/workflows/probe-called-timeout.yml

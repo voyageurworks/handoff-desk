@@ -1,0 +1,27 @@
+name: probe fail-fast cancel
+# Temporary: fail one matrix leg so fail-fast cancels the other, then read the run conclusion.
+on:
+  push:
+    branches: [cursor/macos-no-runner-not-failure-1d19]
+permissions:
+  contents: read
+jobs:
+  ok:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo ok
+  matrix:
+    timeout-minutes: 5
+    strategy:
+      fail-fast: true
+      matrix:
+        n: [1, 2]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "${{ matrix.n }}" = "1" ]; then
+            sleep 5
+            exit 1
+          fi
+          sleep 40
