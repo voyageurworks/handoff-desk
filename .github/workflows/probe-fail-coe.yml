@@ -1,0 +1,19 @@
+name: probe fail continue-on-error
+# Temporary: measure the run conclusion when a job fails with continue-on-error.
+on:
+  push:
+    branches: [cursor/macos-no-runner-not-failure-1d19]
+permissions:
+  contents: read
+jobs:
+  ok:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo ok
+  broken:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - run: exit 1
