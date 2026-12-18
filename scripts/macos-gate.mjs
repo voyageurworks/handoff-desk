@@ -23,6 +23,18 @@ export function parseJobs(text) {
 
 const list = (jobs) => (jobs.length === 0 ? "none" : jobs.map((j) => `\`${j.name}\``).join(", "));
 
+/** A cancelled job that never received a runner: GitHub reports runner_id 0 and no executed steps. */
+export function neverGotRunner(job) {
+  if (job.conclusion === "success" || job.conclusion === "failure" || job.conclusion === "skipped") return false;
+  if (job.runner_id === 0 || job.runner_id === "0") return true;
+  if (Array.isArray(job.steps) && job.steps.length === 0 && (job.runner_name === "" || job.runner_name == null) && job.runner_id == null) {
+    return job.conclusion === "cancelled" || job.conclusion == null;
+  }
+  // Older job records only have a name and a conclusion. Treat cancelled as "never got a runner" only when we cannot see a runner.
+  if (job.runner_id == null && job.steps == null && (job.conclusion === "cancelled" || job.conclusion == null)) return true;
+  return false;
+}
+
 /** @returns {{code: 0 | 1, level: "error" | "warning" | "notice" | "none", title: string, summary: string}} */
 export function decide(allJobs, selfName = SELF) {
   const jobs = allJobs.filter((j) => j.name !== selfName);
@@ -32,13 +44,16 @@ export function decide(allJobs, selfName = SELF) {
   // jobs are (no runner was assigned).
   const skipped = jobs.filter((j) => j.conclusion === "skipped");
   const notRun = jobs.filter((j) => j.conclusion !== "success" && j.conclusion !== "failure" && j.conclusion !== "skipped");
+  const noRunner = notRun.filter(neverGotRunner);
+  const cancelledAfterStart = notRun.filter((j) => !neverGotRunner(j));
 
   const lines = [
     "### macOS result",
     "",
     `- Passed on macOS: ${list(passed)}`,
     `- **Failed** on macOS: ${list(failed)}`,
-    `- Not run (no runner was assigned, or the job was cancelled): ${list(notRun)}`,
+    `- Never got a runner: ${list(noRunner)}`,
+    `- Cancelled after a runner started, or still unfinished: ${list(cancelledAfterStart)}`,
     ...(skipped.length > 0 ? [`- Skipped on purpose (a conditional job): ${list(skipped)}`] : []),
     "",
   ];
@@ -64,11 +79,14 @@ export function decide(allJobs, selfName = SELF) {
     };
   }
   if (notRun.length > 0) {
+    const gap = noRunner.length > 0
+      ? `These jobs never got a runner: ${list(noRunner)}. macOS was not verified for them on this commit.`
+      : "macOS passed where it ran. The jobs listed as not run have no result for this commit.";
     return {
       code: 0,
-      level: "notice",
-      title: "macOS passed, but some jobs were not run",
-      summary: [...lines, "macOS passed where it ran. The jobs listed as not run have no result for this commit."].join("\n"),
+      level: "warning",
+      title: noRunner.length > 0 ? "macOS jobs never got a runner" : "macOS passed, but some jobs were not run",
+      summary: [...lines, gap, "Re-run the macOS workflow by hand later. Do not re-run cancelled jobs in a loop."].join("\n"),
     };
   }
   return { code: 0, level: "none", title: "macOS passed", summary: [...lines, "Every macOS job that ran passed."].join("\n") };

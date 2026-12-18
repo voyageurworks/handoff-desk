@@ -42,17 +42,30 @@ describe("macOS result gate: decide", () => {
     expect(r.summary).toContain("macOS x64 (Node 24)");
   });
 
-  it("still fails on a real failure next to a skipped job, and still notices a cancelled job next to a skipped one", () => {
+  it("still fails on a real failure next to a skipped job, and still warns about a cancelled job next to a skipped one", () => {
     expect(decide([job("a", "failure"), job("b", "skipped")]).code).toBe(1);
-    expect(decide([job("a", "success"), job("b", "cancelled"), job("c", "skipped")]).level).toBe("notice");
+    expect(decide([job("a", "success"), job("b", "cancelled"), job("c", "skipped")]).level).toBe("warning");
   });
 
-  it("passes with a notice and names what was not run when some ran and passed and others were cancelled", () => {
+  it("passes with a warning and names what was not run when some ran and passed and others were cancelled", () => {
     const r = decide([job("macOS x64 (Node 22)", "success"), job("macOS arm64 (Node 22)", "cancelled")]);
     expect(r.code).toBe(0);
-    expect(r.level).toBe("notice");
+    expect(r.level).toBe("warning");
     expect(r.summary).toContain("macOS arm64 (Node 22)");
-    expect(r.summary).toMatch(/not run/i);
+    expect(r.summary).toMatch(/never got a runner/i);
+  });
+
+  it("names jobs that never got a runner separately from jobs that started and were cancelled", () => {
+    const r = decide([
+      job("macOS x64 (Node 22)", "success"),
+      { name: "macOS arm64 (Node 24)", conclusion: "cancelled", runner_id: 0, steps: [] },
+      { name: "macOS shells (arm64, zsh)", conclusion: "cancelled", runner_id: 42, steps: [{ conclusion: "success" }] },
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.level).toBe("warning");
+    expect(r.summary).toContain("macOS arm64 (Node 24)");
+    expect(r.summary).toMatch(/never got a runner/i);
+    expect(r.summary).toContain("macOS shells (arm64, zsh)");
   });
 
   it("warns when there are no macOS jobs at all, instead of passing silently", () => {

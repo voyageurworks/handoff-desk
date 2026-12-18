@@ -11,7 +11,7 @@ name: macOS
 #   - a macOS job that ran and FAILED  -> "macOS result" fails and the merge is blocked;
 #   - no macOS job ran (no runner)     -> it passes with a loud warning and a job summary saying macOS was NOT verified,
 #                                         so a runner shortage never forces an administrator override;
-#   - some passed, some did not run    -> it passes and lists what did not run.
+#   - some passed, some did not run    -> it passes with a warning that names every job that never got a runner.
 # Logic and tests: scripts/macos-gate.mjs, src/macosGate.test.ts. If you rename "macOS result", update the required checks
 # of main too, or pull requests will wait for a check that never appears.
 #
@@ -127,5 +127,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs" \
-            --paginate --jq '.jobs[] | {name: .name, conclusion: .conclusion}' > jobs.ndjson
+            --paginate --jq '.jobs[] | {name: .name, conclusion: .conclusion, runner_id: .runner_id, runner_name: .runner_name, steps: .steps}' > jobs.ndjson
           node scripts/macos-gate.mjs jobs.ndjson
