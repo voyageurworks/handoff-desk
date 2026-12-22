@@ -10,7 +10,8 @@ permissions:
 
 # macOS is NOT in this workflow. GitHub's macOS pools are sometimes short of runners, and a job that never starts
 # ("not acquired by Runner") marked every push to main as failed even though everything that ran passed. macOS has its own
-# workflow, macos.yml (pull requests, weekly, on demand), with one required check, "macOS result" (see macos.yml).
+# workflows: macos-jobs.yml runs the Mac matrix, and macos.yml waits for that run and decides the required check
+# "macOS result". A job that never got a runner is named in a warning and does not turn the macOS workflow red.
 jobs:
   check:
     strategy:

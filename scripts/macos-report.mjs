@@ -128,7 +128,7 @@ export async function api(path, init = {}, pauseMs = 5000) {
 
 async function main() {
   const repo = process.env.GITHUB_REPOSITORY;
-  const workflow = process.env.WORKFLOW ?? "macos.yml";
+  const workflow = process.env.WORKFLOW ?? "macos-jobs.yml";
   const post = process.env.POST !== "false";
   if (!repo) throw new Error("GITHUB_REPOSITORY is required");
   if (post && !process.env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is required to post the comment");

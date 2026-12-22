@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CI only: the Mac matrix now runs in `macOS jobs`. The required `macOS` check stays on Linux, waits for that run, fails when a Mac job ran and failed, and otherwise passes. A job that never got a runner is named in the job summary and in a warning, so a runner shortage no longer turns the `macOS` workflow red.
+
 ## 1.2.6 (2026-12-12)
 
 - `handoff_read` now says which doorbells rang for an item and which chat doorbells are still being retried (`doorbells`), when the item was sent from this computer.
