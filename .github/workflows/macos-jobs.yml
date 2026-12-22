@@ -1,0 +1,92 @@
+name: macOS jobs
+
+# The macOS test matrix. Kept in its own workflow so a job GitHub never assigns a runner to cannot turn the required
+# "macOS" workflow red. GitHub reports that job as cancelled, but the run conclusion is failure: continue-on-error only
+# covers a job that fails, and timeout-minutes only starts after a runner has picked the job up.
+#
+# Same coverage as before: Intel (macos-15-intel) and Apple silicon (macos-15, arm64) on Node 22 and 24, the README
+# quick start under bash and zsh, and macos-26 arm64 on Node 24.
+#
+# "macOS result" in macos.yml reads these jobs. A real failure here still fails that required check. A job cancelled with
+# "not acquired by Runner of type hosted" is a runner shortage: re-run it by hand later, never in a loop.
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * 1"
+
+concurrency:
+  group: macos-jobs-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: macOS ${{ matrix.arch }} (Node ${{ matrix.node }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64, node: 22 }
+          - { os: macos-15-intel, arch: x64, node: 24 }
+          - { os: macos-15, arch: arm64, node: 22 }
+          - { os: macos-15, arch: arm64, node: 24 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Which machine this is
+        run: uname -m && sw_vers
+      - run: npm install --global pnpm@10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+
+  shells:
+    # The README quick start under the shells people actually use (macOS ships zsh).
+    name: macOS shells (${{ matrix.arch }}, ${{ matrix.shell }})
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64, shell: bash }
+          - { os: macos-15-intel, arch: x64, shell: zsh }
+          - { os: macos-15, arch: arm64, shell: bash }
+          - { os: macos-15, arch: arm64, shell: zsh }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Which machine this is
+        run: uname -m && sw_vers
+      - run: npm install
+      - run: npm run build
+      - name: Quick start under ${{ matrix.shell }}
+        run: ${{ matrix.shell }} scripts/quickstart-smoke.sh
+
+  latest:
+    name: macOS latest (macos-26, arm64, Node 24)
+    timeout-minutes: 30
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Which machine this is
+        run: uname -m && sw_vers
+      - run: npm install --global pnpm@10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: npm run build
+      - name: Quick start under zsh
+        run: zsh scripts/quickstart-smoke.sh
