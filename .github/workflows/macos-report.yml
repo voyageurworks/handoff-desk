@@ -40,7 +40,7 @@ jobs:
       - name: Summarize the macOS runs and post the report
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          WORKFLOW: macos.yml
+          WORKFLOW: macos-jobs.yml
           FACTS_OUT: ${{ runner.temp }}/status.json
         run: node scripts/macos-report.mjs
       - name: Publish the facts file to the macos-report branch
