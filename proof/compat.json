@@ -1,19 +1,19 @@
 {
   "schema": 1,
   "tool": "mcp-proof",
-  "version": "0.1.4",
-  "generatedAt": "2026-11-11T11:59:16.925Z",
+  "version": "0.1.7",
+  "generatedAt": "2026-12-24T14:25:59.546Z",
   "system": {
     "os": "win32",
     "arch": "x64",
     "release": "10.0.26300",
-    "node": "v24.20.0"
+    "node": "v24.22.3"
   },
   "server": {
     "command": "npx",
     "args": [
       "-y",
-      "@voyageurworks/handoff-desk@1.2.4"
+      "@voyageurworks/handoff-desk@1.2.6"
     ],
     "envNames": []
   },
@@ -22,14 +22,14 @@
       "client": "claude-code",
       "clientName": "Claude Code",
       "standin": false,
-      "clientVersion": "2.1.322",
+      "clientVersion": "2.1.358",
       "label": "verified",
       "commands": [
         "claude mcp add proofsrv -- <wrapped server>",
         "claude mcp list"
       ],
-      "startedAt": "2026-11-11T11:58:38.068Z",
-      "durationMs": 21419,
+      "startedAt": "2026-12-24T14:25:37.714Z",
+      "durationMs": 10191,
       "methods": [
         "server/discover",
         "initialize",
@@ -48,8 +48,8 @@
       "commands": [
         "(built-in client) initialize, notifications/initialized, tools/list"
       ],
-      "startedAt": "2026-11-11T11:59:01.491Z",
-      "durationMs": 13368,
+      "startedAt": "2026-12-24T14:25:49.467Z",
+      "durationMs": 8640,
       "methods": [
         "initialize",
         "notifications/initialized",
