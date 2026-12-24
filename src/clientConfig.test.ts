@@ -25,6 +25,9 @@ describe("the client table", () => {
     // Read back by the client's own command, which does not start servers.
     expect(CLIENTS.filter(client => client.evidence === "read").map(client => client.id).sort()).toEqual(["amp"]);
   });
+  it("the README gives the right number of clients", async () => {
+    expect(await readFile(path.join(root, "README.md"), "utf8")).toContain(`shows all ${CLIENTS.length} clients`);
+  });
   it("no client text holds a control character (a lost backslash turns \\b or \\c into one), and Goose's Windows path is intact", () => {
     for (const client of CLIENTS) {
       expect(client.where, client.id).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
