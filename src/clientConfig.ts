@@ -1,7 +1,7 @@
 /**
  * `handoff-desk config --client <name>`: the settings block for each MCP client, from one table.
  *
- * Most clients take the same JSON under `mcpServers`; a few differ (VS Code `servers`, Zed `context_servers`, Codex TOML), and
+ * Most clients take the same JSON under `mcpServers`; a few differ (VS Code `servers`, Zed `context_servers`, Codex and Grok Build TOML), and
  * Windows needs `npx` run through `cmd /c`. `evidence` is honest: "verified" means the exact output was run against the real
  * client and it started the server; "read" means the client's own command read the output back correctly but does not start
  * servers; "documented" means the shape comes from the client's own documentation and was not run here. `checked` says exactly
@@ -39,6 +39,12 @@ const yamlList = (values: string[]) => `[${values.map(yamlString).join(", ")}]`;
 // OpenCode and Kilo Code share one shape: a `mcp` key, a local type, the command as one array and an `environment` key.
 const localEntry = (options: ClientOptions) => ({ type: "local", command: [launch(options).command, ...launch(options).args], enabled: true, environment: { HANDOFF_DIR: options.dir } });
 
+// Codex and Grok Build read the same two TOML tables from their config.toml.
+const serverTables = (options: ClientOptions) => {
+  const { command, args } = launch(options);
+  return `[mcp_servers.handoff]\ncommand = ${toml(command)}\nargs = [${args.map(toml).join(", ")}]\n\n[mcp_servers.handoff.env]\nHANDOFF_DIR = ${toml(options.dir)}\n`;
+};
+
 export const CLIENTS: ClientSpec[] = [
   {
     id: "claude-code", name: "Claude Code", evidence: "verified", checked: "Claude Code 2.1 on Windows 11 (claude mcp add, then the server connected); macOS and Linux not run.",
@@ -67,10 +73,12 @@ export const CLIENTS: ClientSpec[] = [
   {
     id: "codex", name: "Codex (CLI and IDE)", evidence: "verified", checked: "Codex 0.166.0 on Windows 11, in a throwaway home with a local stand-in model: `codex exec` started the server from a config.toml in this shape, initialize and tools/list completed, and all 8 handoff_ tools were offered to the model (`codex mcp get` also reads the file back correctly). Codex answering notes as the agent was not run.",
     where: "~/.codex/config.toml (or .codex/config.toml in a trusted project), or `codex mcp add handoff -- <command>`.",
-    render: options => {
-      const { command, args } = launch(options);
-      return `[mcp_servers.handoff]\ncommand = ${toml(command)}\nargs = [${args.map(toml).join(", ")}]\n\n[mcp_servers.handoff.env]\nHANDOFF_DIR = ${toml(options.dir)}\n`;
-    },
+    render: serverTables,
+  },
+  {
+    id: "grok-build", name: "Grok Build", evidence: "verified", checked: "Grok Build 2.0.25 on Windows 11, in a throwaway home: `grok mcp list-tools handoff` started the server from a config.toml with exactly this block and listed its 10 tools. Grok Build calling the tools in a conversation was not run; macOS and Linux not run.",
+    where: "~/.grok/config.toml (or .grok/config.toml in one project), or `grok mcp add handoff --env HANDOFF_DIR=<folder> -- <command>`.",
+    render: serverTables,
   },
   { id: "lm-studio", name: "LM Studio", evidence: "documented", where: "~/.lmstudio/mcp.json (Program tab, Install, Edit mcp.json).", render: under("mcpServers"), install: { file: [".lmstudio", "mcp.json"], key: "mcpServers" } },
   { id: "cline", name: "Cline", evidence: "documented", where: "cline_mcp_settings.json (MCP Servers icon, Configure tab, Configure MCP Servers).", render: under("mcpServers") },
