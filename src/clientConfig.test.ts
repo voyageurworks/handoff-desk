@@ -13,15 +13,15 @@ const jsonClients = ["claude-desktop", "cursor", "windsurf", "gemini-cli", "lm-s
 
 describe("the client table", () => {
   it("lists exactly the clients documented in the research, each with a where and an honest label", () => {
-    expect(CLIENTS.map(client => client.id).sort()).toEqual(["amazon-q", "amp", "claude-code", "claude-desktop", "cline", "codex", "continue", "cursor", "gemini-cli", "goose", "jetbrains", "junie-cli", "kilo-code", "kiro", "lm-studio", "openclaw", "opencode", "roo-code", "vscode", "warp", "windsurf", "zed"]);
+    expect(CLIENTS.map(client => client.id).sort()).toEqual(["amazon-q", "amp", "claude-code", "claude-desktop", "cline", "codex", "continue", "cursor", "gemini-cli", "goose", "grok-build", "jetbrains", "junie-cli", "kilo-code", "kiro", "lm-studio", "openclaw", "opencode", "roo-code", "vscode", "warp", "windsurf", "zed"]);
     for (const client of CLIENTS) {
       expect(client.where.length, client.id).toBeGreaterThan(5);
       expect(["verified", "read", "documented"], client.id).toContain(client.evidence);
       // Anything stronger than "documented" says what was run; nothing else carries a claim.
       expect(Boolean(client.checked), client.id).toBe(client.evidence !== "documented");
     }
-    // Only a client that was really run is called verified: the server connected (Claude Code, Codex, Continue CLI, Gemini CLI, Goose, Junie CLI, OpenCode, Kilo CLI).
-    expect(CLIENTS.filter(client => client.evidence === "verified").map(client => client.id).sort()).toEqual(["claude-code", "codex", "continue", "gemini-cli", "goose", "junie-cli", "kilo-code", "opencode"]);
+    // Only a client that was really run is called verified: the server connected (Claude Code, Codex, Continue CLI, Gemini CLI, Goose, Grok Build, Junie CLI, OpenCode, Kilo CLI).
+    expect(CLIENTS.filter(client => client.evidence === "verified").map(client => client.id).sort()).toEqual(["claude-code", "codex", "continue", "gemini-cli", "goose", "grok-build", "junie-cli", "kilo-code", "opencode"]);
     // Read back by the client's own command, which does not start servers.
     expect(CLIENTS.filter(client => client.evidence === "read").map(client => client.id).sort()).toEqual(["amp"]);
   });
@@ -86,6 +86,9 @@ describe("renderClientConfig", () => {
     expect(yaml).toContain("    envs:\n      HANDOFF_DIR: " + JSON.stringify("~/handoff") + "\n");
     expect(yaml).toContain("    timeout: 300");
     expect(renderClientConfig("goose", windows)!).toContain("    cmd: " + JSON.stringify("cmd"));
+  });
+  it("Grok Build reads the same config.toml tables as Codex", () => {
+    for (const options of [unix, windows]) expect(renderClientConfig("grok-build", options)).toBe(renderClientConfig("codex", options));
   });
   it("Continue and Goose output parses as YAML and gives back exactly the values we meant, even for awkward folders", () => {
     const folders = [
