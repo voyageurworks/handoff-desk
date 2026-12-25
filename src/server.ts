@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { readFileSync } from "node:fs";
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z, type ZodRawShape, type ZodType } from "zod";
 import { archiveEmail } from "./archive.js";
@@ -13,6 +13,7 @@ import { wakeAgent } from "./wake.js";
 import { doorbellsFor, enqueue, flushOutbox, recordRung, type Channel } from "./outbox.js";
 import { assertNoteFileName, listInbox, replyToInbox } from "./inbox.js";
 import { localIso, senderFrom, type AnswerStatus } from "./note.js";
+import { replaceNote } from "./replace.js";
 import type { SyncHandle } from "./sync.js";
 import { answerOutput, asItems, capabilitiesOutput, deliveredOutput, inboxOutput, inboxReplyOutput, listOutput, pendingOutput, readOutput, waitOutput } from "./outputs.js";
 
@@ -213,7 +214,7 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
         const before = await readFile(target, "utf8");
         const after = replyToInbox(before, args.reply, localIso(now()));
         const changed = after !== before;
-        if (changed) await writeFile(target, after, "utf8");
+        if (changed) await replaceNote(target, after, info);
         return { files: changed ? [target] : [], message: `Handoff: reply to ${args.file}`, result: { file: args.file, replied: changed } };
       });
     });

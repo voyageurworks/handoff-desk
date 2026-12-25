@@ -44,7 +44,14 @@ export async function withLock<T>(dir: string, task: () => Promise<T>, options: 
   for (;;) {
     try {
       const handle = await open(lockFile, "wx");
-      await handle.writeFile(token);
+      try {
+        await handle.writeFile(token);
+      } catch (error) {
+        // An empty lock (a full disk) would keep the desk busy until it goes stale.
+        await handle.close();
+        await unlink(lockFile).catch(() => undefined);
+        throw error;
+      }
       await handle.close();
       break;
     } catch (error) {

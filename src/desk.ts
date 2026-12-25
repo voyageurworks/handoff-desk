@@ -1,7 +1,8 @@
-import { access, chmod, constants, lstat, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { withLock } from "./lock.js";
 import { answerNote, findSecret, localIso, nextId, noteFileName, noteId, parseNote, renderNote, safeTitle, type AnswerStatus, type Item, type NoteType } from "./note.js";
+import { replaceNote } from "./replace.js";
 import { commitAndPush, git, pullRebase, PushFailedError, pushPending, READ_GIT_TIMEOUT_MS, type SyncHandle } from "./sync.js";
 
 /**
@@ -135,7 +136,11 @@ export function createDesk(config: DeskConfig) {
     const created = localIso(now());
     const file = noteFileName(created, id, input.title);
     const full = path.join(config.deskDir, file);
-    await writeFile(full, renderNote({ id, type: input.type, created, title: input.title, request: input.request, replyBy: input.replyBy, from: input.from }), { encoding: "utf8", flag: "wx" });
+    await writeFile(full, renderNote({ id, type: input.type, created, title: input.title, request: input.request, replyBy: input.replyBy, from: input.from }), { encoding: "utf8", flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
+      // Half a note (a full disk) would be listed as waiting. EEXIST: the file is someone else's.
+      if (error.code !== "EEXIST") await unlink(full).catch(() => undefined);
+      throw error;
+    });
     if (sync) {
       try {
         await commitAndPush(sync.root, [full], `Handoff: ${input.type} ${id} - ${safeTitle(input.title)}`, sync.identity);
@@ -211,26 +216,6 @@ export function createDesk(config: DeskConfig) {
       if (settled) break;
     }
     return { item, answered: item.status !== "waiting", waitedMs: elapsed() };
-  }
-
-  /**
-   * Swaps a note's text in one step, so nobody reads half of it and a full disk can't empty it. Writes into the file itself only
-   * when a swap is refused (Windows, while another program holds the file) or would hand the note to another owner (a shared desk).
-   */
-  async function replaceNote(full: string, text: string, info: { mode: number; uid: number }): Promise<void> {
-    // A swap would also replace a read-only note, which a plain write refuses.
-    await access(full, constants.W_OK);
-    if (process.getuid && process.getuid() !== info.uid) return writeFile(full, text, "utf8");
-    const temporary = `${full}.${process.pid}.tmp`;
-    try {
-      await writeFile(temporary, text, { encoding: "utf8", flag: "wx" });
-      await chmod(temporary, info.mode & 0o777);
-      await rename(temporary, full);
-    } catch (error) {
-      await unlink(temporary).catch(() => undefined);
-      if (!["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-      await writeFile(full, text, "utf8");
-    }
   }
 
   /** The agent's answer to a waiting item: written into the note, then committed and pushed like any other desk change. */

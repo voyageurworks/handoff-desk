@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, constants, readdir, readFile, stat } from "node:fs/promises";
+import { access, constants, lstat, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -75,11 +75,13 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
 
     // A note the parser can't read is left out of every list, so its sender would wait for ever.
     const deskDir = config.desk.deskDir;
-    const names = (await readdir(deskDir).catch(() => [] as string[])).filter(name => name.endsWith(".md"));
+    const names = (await readdir(deskDir).catch(() => [] as string[])).filter(name => name.endsWith(".md") && name.toLowerCase() !== "readme.md");
     const broken: string[] = [];
     for (const name of names) {
-      const text = await readFile(path.join(deskDir, name), "utf8").catch(() => null);
-      if (text === null || !parseNote(text, name)) broken.push(name);
+      const file = path.join(deskDir, name);
+      // Links are left out of the lists too.
+      const text = await lstat(file).then(info => info.isFile() ? readFile(file, "utf8") : null).catch(() => null);
+      if (text === null || !parseNote(text, name)?.status) broken.push(name);
     }
     if (broken.length) add("Notes", "warn", `${broken.length} of ${names.length} can't be read as a desk item, so nobody sees ${broken.length === 1 ? "it" : "them"}: ${broken.slice(0, 3).join(", ")}${broken.length > 3 ? ", ..." : ""}. A note starts with a block between two --- lines that holds at least id: (a number) and status:.`);
     else if (names.length) add("Notes", "ok", `${names.length} in the desk, all readable.`);

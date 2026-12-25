@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -58,6 +58,20 @@ describe("the checks", () => {
     expect(await look()).toMatchObject({ status: "ok" });
     await writeFile(path.join(dir, "Desk", "broken.md"), "just text\n");
     expect(await look()).toMatchObject({ status: "warn", detail: expect.stringMatching(/^1 of 2 .*broken\.md/) as string });
+  });
+  it("a readme in Desk/ is no fault; a note without a status and a link are, because no list shows them", async () => {
+    const { dir, state } = await fresh();
+    const look = async () => by((await runDoctor({ env: base(dir, state) })).checks, "Notes");
+    await writeFile(path.join(dir, "Desk", "good.md"), "---\nid: 1\nstatus: waiting\n---\n# Good\n");
+    await writeFile(path.join(dir, "Desk", "README.md"), "About this folder\n");
+    expect(await look()).toMatchObject({ status: "ok", detail: expect.stringMatching(/^1 in/) as string });
+    await writeFile(path.join(dir, "Desk", "no-status.md"), "---\nid: 2\n---\n# No status\n");
+    expect(await look()).toMatchObject({ status: "warn", detail: expect.stringMatching(/^1 of 2 .*no-status\.md/) as string });
+    await rm(path.join(dir, "Desk", "no-status.md"));
+    // Windows allows links only to some users.
+    if (await symlink(path.join(dir, "Desk", "good.md"), path.join(dir, "Desk", "link.md")).then(() => true, () => false)) {
+      expect(await look()).toMatchObject({ status: "warn", detail: expect.stringMatching(/link\.md/) as string });
+    }
   });
   it("fails on an old Node", async () => {
     const { dir, state } = await fresh();
