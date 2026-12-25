@@ -76,7 +76,7 @@ export const CLIENTS: ClientSpec[] = [
     render: serverTables,
   },
   {
-    id: "grok-build", name: "Grok Build", evidence: "verified", checked: "Grok Build 2.0.25 on Windows 11, in a throwaway home: `grok mcp list-tools handoff` started the server from a config.toml with exactly this block and listed its 10 tools. Grok Build calling the tools in a conversation was not run; macOS and Linux not run.",
+    id: "grok-build", name: "Grok Build", evidence: "verified", checked: "Grok Build 2.0.25 on Windows 11, in a throwaway home: `grok mcp list-tools handoff` started the server from a config.toml with exactly this block and listed its 10 tools. In a real conversation Grok Build then sent an item and read the stand-in's reply. In one project's .grok/config.toml the server starts only after you trust the folder (`grok --trust`). Notes say `from: cursor`, the name Grok Build gives servers in a conversation. macOS and Linux not run.",
     where: "~/.grok/config.toml (or .grok/config.toml in one project), or `grok mcp add handoff --env HANDOFF_DIR=<folder> -- <command>`.",
     render: serverTables,
   },

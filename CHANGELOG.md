@@ -2,7 +2,7 @@
 
 ## 1.2.7 (2026-12-24)
 
-- **Grok Build is a supported client.** `handoff-desk config --client grok-build` prints the block for `~/.grok/config.toml`. The real client (2.0.25, Windows 11) started the server from exactly that block and listed its tools.
+- **Grok Build is a supported client.** `handoff-desk config --client grok-build` prints the block for `~/.grok/config.toml`. The real client (2.0.25, Windows 11) started the server from exactly that block, and in a real conversation it sent an item and read the reply. Two things to know: a server in one project's `.grok/config.toml` starts only after you trust the folder (`grok --trust`), and notes say `from: cursor`, the name Grok Build gives servers in a conversation.
 - CI only: the Mac matrix now runs in `macOS jobs`. The required `macOS` check stays on Linux, waits for that run, fails when a Mac job ran and failed, and otherwise passes. A job that never got a runner is named in the job summary and in a warning, so a runner shortage no longer turns the `macOS` workflow red.
 
 ## 1.2.6 (2026-12-12)
