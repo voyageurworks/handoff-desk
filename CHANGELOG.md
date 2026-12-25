@@ -3,6 +3,7 @@
 ## 1.2.7 (2026-12-24)
 
 - **Grok Build is a supported client.** `handoff-desk config --client grok-build` prints the block for `~/.grok/config.toml`. The real client (2.0.25, Windows 11) started the server from exactly that block, and in a real conversation it sent an item and read the reply. Two things to know: a server in one project's `.grok/config.toml` starts only after you trust the folder (`grok --trust`), and notes say `from: cursor`, the name Grok Build gives servers in a conversation.
+- **Answers show up sooner on a local desk.** `handoff_wait` looks every 2 seconds when the desk is a plain folder; it used to be 15. A shared repository keeps 15, because each look there is a git pull. The tool's description says so. It also no longer trips over a note that is being saved at that moment: an answer counts once two looks agree, and the answers our own tools write replace the note in one step.
 - CI only: the Mac matrix now runs in `macOS jobs`. The required `macOS` check stays on Linux, waits for that run, fails when a Mac job ran and failed, and otherwise passes. A job that never got a runner is named in the job summary and in a warning, so a runner shortage no longer turns the `macOS` workflow red.
 
 ## 1.2.6 (2026-12-12)
