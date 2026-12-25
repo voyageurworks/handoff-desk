@@ -7,12 +7,12 @@
     "url": "https://github.com/voyageurworks/handoff-desk",
     "source": "github"
   },
-  "version": "1.2.6",
+  "version": "1.2.7",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@voyageurworks/handoff-desk",
-      "version": "1.2.6",
+      "version": "1.2.7",
       "transport": {
         "type": "stdio"
       },

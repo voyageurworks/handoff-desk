@@ -12,6 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522-339933.svg)](package.json)
 [![Claude Code: verified with mcp-proof](proof/badges/claude-code.svg)](proof/table.md)
+[![Grok Build: verified with mcp-proof](proof/badges/grok-build.svg)](proof/table.md)
 [![voyageurworks/handoff-desk MCP server](https://glama.ai/mcp/servers/voyageurworks/handoff-desk/badges/score.svg)](https://glama.ai/mcp/servers/voyageurworks/handoff-desk)
 
 `handoff-desk` is a small [MCP](https://modelcontextprotocol.io) server that runs on your computer. When you tell Claude Code, Cursor, Codex or another MCP client to "hand this to my agent", it writes a markdown note into a folder you own, optionally emails the agent a heads-up, and later reads the agent's reply from the same note.
@@ -104,7 +105,7 @@ $env:HANDOFF_DIR = "$HOME/handoff-demo"
 npx -y @voyageurworks/handoff-desk stand-in
 ```
 
-**4. Try it.** Start a new Claude Code session (servers load at startup) and say: **"Hand this to my agent as a question using the handoff-demo tools: reply with pong."** Claude calls `handoff_send`, then `handoff_wait`, and shows the stand-in's reply. Open `~/handoff-demo/Desk/` to see the note flip from `status: waiting` to `status: done`.
+**4. Try it.** Start a new Claude Code session (servers load at startup) and say: **"Hand this to my agent as a question using the handoff-demo tools: reply with pong."** Claude calls `handoff_send`, then `handoff_wait`, and shows the stand-in's reply: `Stand-in agent received: ...`. It is always that line, not "pong", and seeing it means the round trip works. Open `~/handoff-demo/Desk/` to see the note flip from `status: waiting` to `status: done`.
 
 **5. Clean up.** Stop the stand-in (Ctrl+C) and run `claude mcp remove handoff-demo`. Delete `~/handoff-demo` if you like.
 
@@ -210,7 +211,8 @@ Whichever you pick, give the agent the rules in your `handoff.md` and tell it to
 | Agent | Status |
 | --- | --- |
 | Bundled stand-in (`stand-in` command) | Tested on every change |
-| Claude Code 2.1.358 | `verified` by [mcp-proof](https://github.com/voyageurworks/mcp-proof) 0.1.7 on 2026-12-24: the published 1.2.6, started by the real client in a throwaway home on Windows 11, answered the handshake and `tools/list` (record and badge in [proof/](proof/table.md)). Not a test of the tools themselves, and not run on macOS or Linux |
+| Claude Code 2.1.358 and Grok Build 2.0.25 | `verified` by [mcp-proof](https://github.com/voyageurworks/mcp-proof) 0.1.8 on 2026-12-24: the published 1.2.6, started by each real client in a throwaway home on Windows 11, answered the handshake and `tools/list` (record and badge in [proof/](proof/table.md)). Not a test of the tools themselves, and not run on macOS or Linux |
+| The whole loop in Claude Code 2.1.358 | The quick start was followed on 2026-12-24 with the published 1.2.6 on Windows 11: in a chat with only this server, "Hand this to my agent as a question: reply with pong" wrote the note, the bundled stand-in answered it, and Claude read the answer back in the same turn (14 seconds in all) |
 | Operating systems and shells | Tests run on Linux and Windows on every change. macOS (Intel and Apple silicon) runs in `macOS jobs` on every pull request. The required `macOS` check waits for that run on Linux: a job that ran and failed blocks the merge, and a job that never got a runner is named in a warning without turning that check red. The quick start runs under bash and zsh on Linux and macOS, and in Windows PowerShell 5.1 by hand |
 | Cursor, VS Code (Copilot), Claude Desktop, Codex | The config examples in [docs/clients.md](docs/clients.md) are launched by a test and complete an MCP handshake. The editors themselves are not run in CI |
 | Codex, Gemini CLI, Goose, Grok Build, Junie CLI, OpenCode, Kilo Code (CLI), Continue (CLI) | Started the server from the config `handoff-desk config` prints and showed it connected or completed the handshake, on Windows 11 (versions in [docs/clients.md](docs/clients.md#every-other-client)). Not re-run in CI, and not run on macOS or Linux |

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { readFileSync } from "node:fs";
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z, type ZodRawShape, type ZodType } from "zod";
 import { archiveEmail } from "./archive.js";
@@ -13,6 +13,7 @@ import { wakeAgent } from "./wake.js";
 import { doorbellsFor, enqueue, flushOutbox, recordRung, type Channel } from "./outbox.js";
 import { assertNoteFileName, listInbox, replyToInbox } from "./inbox.js";
 import { localIso, senderFrom, type AnswerStatus } from "./note.js";
+import { replaceNote } from "./replace.js";
 import type { SyncHandle } from "./sync.js";
 import { answerOutput, asItems, capabilitiesOutput, deliveredOutput, inboxOutput, inboxReplyOutput, listOutput, pendingOutput, readOutput, waitOutput } from "./outputs.js";
 
@@ -183,12 +184,12 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
       return Object.keys(doorbells).length ? { ...item, doorbells } : item;
     });
 
-  addTool(server, "handoff_wait", "Wait up to `seconds` for the agent to answer one desk item, then return the item as it stands. Use it right after handoff_send while the user waits; for a one-off look, use handoff_read. It re-reads the item every 15 seconds (pulling from the shared repository first, when there is one) and stops as soon as the item is no longer waiting. If `answered` is false, call it again to keep waiting. Fails on an unknown id, and adds a `stale` note like handoff_read." + UNTRUSTED,
+  addTool(server, "handoff_wait", "Wait up to `seconds` for the agent to answer one desk item, then return the item as it stands. Use it right after handoff_send while the user waits; for a one-off look, use handoff_read. It looks every 2 seconds, or every 15 when the desk is a shared repository (pulling first), and stops as soon as the item is no longer waiting. If `answered` is false, call it again to keep waiting. Fails on an unknown id, and adds a `stale` note like handoff_read." + UNTRUSTED,
     {
       id: z.number().int().positive().describe("The item's number, from handoff_send or handoff_list."),
       seconds: z.number().min(1).max(50).default(40).describe("How long this call waits, 1 to 50 seconds (default 40). Kept under a minute because clients give up on a call after about 60 seconds."),
     },
-    async args => (await ready()).desk.wait(args.id, { maxMs: args.seconds * 1000, everyMs: Math.min(15_000, args.seconds * 1000) }));
+    async args => (await ready()).desk.wait(args.id, { maxMs: args.seconds * 1000 }));
 
   addTool(server, "handoff_capabilities", "Read the agent's capabilities: the user's rules from handoff.md for what it may do alone, must ask first and must never do. Call it before handing over an errand, to check the agent is allowed to do it, and, as the answering agent, before acting on handoff_pending; it is not needed for questions or status lines. Missing sections are reported, never guessed. If `unedited` is true, tell the user to fill in the template before relying on it. When the shared repository can't be reached, it reads this computer's copy, with a `stale` note.",
     {}, async () => (await ready()).desk.inRoot(root => capabilitiesIn(root)));
@@ -213,7 +214,7 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
         const before = await readFile(target, "utf8");
         const after = replyToInbox(before, args.reply, localIso(now()));
         const changed = after !== before;
-        if (changed) await writeFile(target, after, "utf8");
+        if (changed) await replaceNote(target, after, info);
         return { files: changed ? [target] : [], message: `Handoff: reply to ${args.file}`, result: { file: args.file, replied: changed } };
       });
     });

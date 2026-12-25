@@ -2,6 +2,7 @@ import { lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/prom
 import path from "node:path";
 import { withLock } from "./lock.js";
 import { answerNote, findSecret, localIso, nextId, noteFileName, noteId, parseNote, renderNote, safeTitle, type AnswerStatus, type Item, type NoteType } from "./note.js";
+import { replaceNote } from "./replace.js";
 import { commitAndPush, git, pullRebase, PushFailedError, pushPending, READ_GIT_TIMEOUT_MS, type SyncHandle } from "./sync.js";
 
 /**
@@ -12,6 +13,8 @@ import { commitAndPush, git, pullRebase, PushFailedError, pushPending, READ_GIT_
 export type DeskConfig = { deskDir: string; rootDir?: string; now?: () => Date; sync?: SyncHandle; prepare?: () => Promise<void> };
 export type SendInput = { type: NoteType; title: string; request: string; replyBy?: string; from?: string };
 export const REQUEST_LIMIT = 4000;
+/** How long `wait` lets a note settle before it looks again, when an agent may be saving it at that moment. */
+const SETTLE_MS = 250;
 
 export type Desk = ReturnType<typeof createDesk>;
 type Listed = Array<Pick<Item, "id" | "type" | "title" | "status" | "created">>;
@@ -133,7 +136,11 @@ export function createDesk(config: DeskConfig) {
     const created = localIso(now());
     const file = noteFileName(created, id, input.title);
     const full = path.join(config.deskDir, file);
-    await writeFile(full, renderNote({ id, type: input.type, created, title: input.title, request: input.request, replyBy: input.replyBy, from: input.from }), { encoding: "utf8", flag: "wx" });
+    await writeFile(full, renderNote({ id, type: input.type, created, title: input.title, request: input.request, replyBy: input.replyBy, from: input.from }), { encoding: "utf8", flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
+      // Half a note (a full disk) would be listed as waiting. EEXIST: the file is someone else's.
+      if (error.code !== "EEXIST") await unlink(full).catch(() => undefined);
+      throw error;
+    });
     if (sync) {
       try {
         await commitAndPush(sync.root, [full], `Handoff: ${input.type} ${id} - ${safeTitle(input.title)}`, sync.identity);
@@ -172,21 +179,41 @@ export function createDesk(config: DeskConfig) {
     return { ...item, path: `${folder}/${item.file}`, ...(stale ? { stale } : {}), ...(warning ? { warning } : {}) };
   }, { offlineOk: true, pullMs });
 
-  /** Re-reads an item until it is no longer waiting, for at most `maxMs`. */
-  async function wait(id: number, options: { maxMs: number; everyMs: number; sleep?: (ms: number) => Promise<void>; clock?: () => number }): Promise<{ item: Item & { path: string; stale?: string; warning?: string }; answered: boolean; waitedMs: number }> {
+  /**
+   * Re-reads an item until it is no longer waiting, for at most `maxMs`. Without `everyMs`: every 2 seconds in a plain folder, where a
+   * look costs next to nothing, and every 15 in a shared repository, where each look is a git pull.
+   */
+  async function wait(id: number, options: { maxMs: number; everyMs?: number; sleep?: (ms: number) => Promise<void>; clock?: () => number }): Promise<{ item: Item & { path: string; stale?: string; warning?: string }; answered: boolean; waitedMs: number }> {
     const sleep = options.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
     const clock = options.clock ?? Date.now;
+    const everyMs = options.everyMs ?? (sync ? 15_000 : 2_000);
     const started = clock();
-    let item = await read(id);
     let slept = 0;
     // Reads can be slow (a git pull each), so the limit is wall-clock time, not the sum of the sleeps.
     const elapsed = () => Math.max(slept, clock() - started);
+    // In a plain folder an agent may be saving the note at the moment of a look: it is then empty for an instant, so look once more.
+    const look = (pullMs?: number) => read(id, pullMs).catch(async (error: unknown) => {
+      if (sync) throw error;
+      await sleep(SETTLE_MS);
+      return read(id);
+    });
+    let item = await look();
     while (item.status === "waiting" && elapsed() < options.maxMs) {
-      const step = Math.min(options.everyMs, options.maxMs - elapsed());
+      const step = Math.min(everyMs, options.maxMs - elapsed());
       await sleep(step);
       slept += step;
       // A slow remote must not push the whole call past what the client waits: later reads get only the time that is left (and a little more).
-      item = await read(id, Math.max(3_000, Math.min(READ_GIT_TIMEOUT_MS, options.maxMs - elapsed() + 5_000)));
+      item = await look(Math.max(3_000, Math.min(READ_GIT_TIMEOUT_MS, options.maxMs - elapsed() + 5_000)));
+    }
+    // For the same reason an answer counts once two looks agree. One without a reply gets longer: some agents save the status first.
+    while (!sync && item.status !== "waiting" && elapsed() < options.maxMs + 3_000) {
+      const pause = item.reply || item.status === "info" ? SETTLE_MS : everyMs;
+      await sleep(pause);
+      slept += pause;
+      const next = await look();
+      const settled = next.status === item.status && next.reply === item.reply;
+      item = next;
+      if (settled) break;
     }
     return { item, answered: item.status !== "waiting", waitedMs: elapsed() };
   }
@@ -207,7 +234,7 @@ export function createDesk(config: DeskConfig) {
       if (info.isSymbolicLink() || info.nlink > 1) throw new Error(`Refused: ${found.file} is a symbolic or hard link, not a regular note file.`);
       // A status line is passed on, not done: the contract's `info`.
       const final: string = found.type === "status" && status === "done" ? "info" : status;
-      await writeFile(full, answerNote(await readFile(full, "utf8"), reply, final as AnswerStatus, localIso(now())), "utf8");
+      await replaceNote(full, answerNote(await readFile(full, "utf8"), reply, final as AnswerStatus, localIso(now())), info);
       return { files: [full], message: `Handoff: answered ${id} (${final})`, result: { id, answered: true, status: final, note: `Item #${id} marked ${final}.` } };
     });
   }

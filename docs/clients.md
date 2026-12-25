@@ -136,7 +136,7 @@ Each client has its own shape; the generator knows them (VS Code `servers`, Open
 | OpenCode | `opencode.json` (project) or the global OpenCode config | no | verified: `opencode mcp list` showed it connected (1.19.5, Windows) |
 | Kilo Code | `~/.config/kilo/kilo.jsonc` or `kilo.jsonc` / `.kilo/kilo.jsonc` in a project | no | verified with the Kilo CLI: `kilo mcp list` showed it connected (7.8.18, Windows); the editor extension was not run |
 | Codex | `~/.codex/config.toml` | no | verified: `codex exec` started the server, completed the handshake and offered all 8 tools to a local stand-in model (0.166.0, Windows); Codex answering notes as the agent was not run |
-| Grok Build | `~/.grok/config.toml`, or `.grok/config.toml` in a project | no | verified: `grok mcp list-tools` started the server from the printed block and listed its 10 tools (2.0.25, Windows); calling the tools in a conversation was not run |
+| Grok Build | `~/.grok/config.toml`, or `.grok/config.toml` in a project | no | verified: `grok mcp list-tools` started the server from the printed block and listed its 10 tools, and in a real conversation it sent an item and read the stand-in's reply (2.0.25, Windows). In a project's `.grok/config.toml` the server starts only after you trust the folder: run `grok --trust` there once. Notes say `from: cursor`, because that is the name Grok Build gives servers in a conversation |
 | Cursor | `~/.cursor/mcp.json` | yes | documented |
 | Amp | `~/.config/amp/settings.json` (a workspace `.amp/settings.json` needs your approval in Amp) | yes | read back by `amp mcp list` (0.0.1793664053, Windows); that command does not start the server, and `amp mcp doctor` needs a login |
 | LM Studio | `~/.lmstudio/mcp.json` | yes | documented |

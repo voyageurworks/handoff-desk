@@ -2,7 +2,7 @@
 
 ## The client shows no handoff tools
 
-- Run `npx -y @voyageurworks/handoff-desk doctor` first: it checks Node, the desk folder, sync and the doorbells, and says what to fix. `npx -y @voyageurworks/handoff-desk --version` shows which version `npx` found.
+- Run `npx -y @voyageurworks/handoff-desk doctor` first: it checks Node, the desk folder, handoff.md, the notes, sync and the doorbells, and says what to fix. `npx -y @voyageurworks/handoff-desk --version` shows which version `npx` found.
 - Starting from a clone instead of `npx` (contributors only)? Build it (`pnpm install && pnpm build`) and check that `dist/main.js` exists, and use its **absolute** path in the config (relative paths break when the client starts from another folder; on Windows use forward slashes).
 - Is Node 22 or newer on the client's `PATH`? Run `node --version`. A client started from a launcher may not see the Node you use in a terminal; put the full path to `node` in the command if needed.
 - Restart the client after editing its config. Claude Code: `claude mcp list` shows whether the server connected.
