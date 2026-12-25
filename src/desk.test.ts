@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -97,6 +97,11 @@ describe("desk", () => {
       const texts = steps(await readFile(file, "utf8"));
       const waited = await desk.wait(id, { maxMs: 20_000, sleep: async () => { const text = texts.shift(); if (text !== undefined) await writeFile(file, text); }, clock: () => 0 });
       expect(waited, name).toMatchObject({ answered: true, item: { status: "done", reply: "the whole reply" } });
+      // The same when the save is already under way at the very first look.
+      const rest = steps(await readFile(file, "utf8").then(text => text.replace("status: done", "status: waiting").replace(/\nthe whole reply\n$/, "")));
+      await writeFile(file, rest.shift()!);
+      const again = await desk.wait(id, { maxMs: 20_000, sleep: async () => { const text = rest.shift(); if (text !== undefined) await writeFile(file, text); }, clock: () => 0 });
+      expect(again, `${name}, first look`).toMatchObject({ answered: true, item: { status: "done", reply: "the whole reply" } });
     }
   });
 
@@ -104,6 +109,21 @@ describe("desk", () => {
     const { desk, deskDir } = await make();
     const { id, path: relative } = await desk.send({ type: "errand", title: "T", request: "r" });
     await expect(desk.wait(id, { maxMs: 20_000, sleep: async () => { await rm(path.join(deskDir, path.basename(relative)), { force: true }); }, clock: () => 0 })).rejects.toThrow("No desk item #1.");
+  });
+
+  it("an answer keeps the note's permissions, and a read-only note is refused, not replaced", async () => {
+    const { desk, deskDir } = await make();
+    const { id, path: relative } = await desk.send({ type: "errand", title: "T", request: "r" });
+    const file = path.join(deskDir, path.basename(relative));
+    await chmod(file, 0o444);
+    const before = await readFile(file, "utf8");
+    // Root may write anything on Linux, so there is nothing to refuse.
+    if (process.getuid?.() !== 0) await expect(desk.answer(id, "ok")).rejects.toThrow(/EACCES|EPERM/);
+    if (process.getuid?.() !== 0) expect(await readFile(file, "utf8")).toBe(before);
+    await chmod(file, 0o664);
+    const { mode } = await stat(file);
+    await desk.answer(id, "ok");
+    expect((await stat(file)).mode).toBe(mode);
   });
 
   it("an answer leaves no temporary file behind", async () => {

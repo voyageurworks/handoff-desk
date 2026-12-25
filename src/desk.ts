@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { access, chmod, constants, lstat, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { withLock } from "./lock.js";
 import { answerNote, findSecret, localIso, nextId, noteFileName, noteId, parseNote, renderNote, safeTitle, type AnswerStatus, type Item, type NoteType } from "./note.js";
@@ -183,7 +183,6 @@ export function createDesk(config: DeskConfig) {
     const clock = options.clock ?? Date.now;
     const everyMs = options.everyMs ?? (sync ? 15_000 : 2_000);
     const started = clock();
-    let item = await read(id);
     let slept = 0;
     // Reads can be slow (a git pull each), so the limit is wall-clock time, not the sum of the sleeps.
     const elapsed = () => Math.max(slept, clock() - started);
@@ -193,6 +192,7 @@ export function createDesk(config: DeskConfig) {
       await sleep(SETTLE_MS);
       return read(id);
     });
+    let item = await look();
     while (item.status === "waiting" && elapsed() < options.maxMs) {
       const step = Math.min(everyMs, options.maxMs - elapsed());
       await sleep(step);
@@ -213,14 +213,22 @@ export function createDesk(config: DeskConfig) {
     return { item, answered: item.status !== "waiting", waitedMs: elapsed() };
   }
 
-  /** Swaps a note's text in one step, so nobody reads half of it. Falls back to a plain write when another program holds the file (Windows). */
-  async function replaceNote(full: string, text: string, mode: number): Promise<void> {
+  /**
+   * Swaps a note's text in one step, so nobody reads half of it and a full disk can't empty it. Writes into the file itself only
+   * when a swap is refused (Windows, while another program holds the file) or would hand the note to another owner (a shared desk).
+   */
+  async function replaceNote(full: string, text: string, info: { mode: number; uid: number }): Promise<void> {
+    // A swap would also replace a read-only note, which a plain write refuses.
+    await access(full, constants.W_OK);
+    if (process.getuid && process.getuid() !== info.uid) return writeFile(full, text, "utf8");
     const temporary = `${full}.${process.pid}.tmp`;
     try {
-      await writeFile(temporary, text, { encoding: "utf8", flag: "wx", mode });
+      await writeFile(temporary, text, { encoding: "utf8", flag: "wx" });
+      await chmod(temporary, info.mode & 0o777);
       await rename(temporary, full);
-    } catch {
+    } catch (error) {
       await unlink(temporary).catch(() => undefined);
+      if (!["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
       await writeFile(full, text, "utf8");
     }
   }
@@ -241,7 +249,7 @@ export function createDesk(config: DeskConfig) {
       if (info.isSymbolicLink() || info.nlink > 1) throw new Error(`Refused: ${found.file} is a symbolic or hard link, not a regular note file.`);
       // A status line is passed on, not done: the contract's `info`.
       const final: string = found.type === "status" && status === "done" ? "info" : status;
-      await replaceNote(full, answerNote(await readFile(full, "utf8"), reply, final as AnswerStatus, localIso(now())), info.mode);
+      await replaceNote(full, answerNote(await readFile(full, "utf8"), reply, final as AnswerStatus, localIso(now())), info);
       return { files: [full], message: `Handoff: answered ${id} (${final})`, result: { id, answered: true, status: final, note: `Item #${id} marked ${final}.` } };
     });
   }
