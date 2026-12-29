@@ -7,7 +7,7 @@ const entry = process.argv[2];
 if (!entry) throw new Error("usage: node smoke-client.mjs <path to dist/main.js>");
 
 const text = result => result.content[0].text;
-const transport = new StdioClientTransport({ command: "node", args: [entry], env: { ...process.env } });
+const transport = new StdioClientTransport({ command: process.execPath, args: [entry], env: { ...process.env } });
 const client = new Client({ name: "quickstart-smoke", version: "1.0.0" });
 await client.connect(transport);
 try {

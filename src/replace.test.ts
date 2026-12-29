@@ -54,7 +54,7 @@ describe("replacing a note's text when something goes wrong", () => {
   it("a full disk leaves the note as it was, and no temporary file", async () => {
     const { dir, file, info } = await note("the old text\n");
     fault.writeFile = "ENOSPC";
-    await expect(replaceNote(file, "a much longer new text\n", info)).rejects.toThrow("ENOSPC");
+    await expect(replaceNote(path.dirname(file), file, "a much longer new text\n", info)).rejects.toThrow("ENOSPC");
     expect(await readFile(file, "utf8")).toBe("the old text\n");
     expect(await readdir(dir)).toEqual(["note.md"]);
   });
@@ -63,7 +63,7 @@ describe("replacing a note's text when something goes wrong", () => {
     const { dir, file, info } = await note("the old text\n");
     fault.rename = "EPERM";
     for (const text of ["a much longer new text, é\n", "short\n"]) {
-      await replaceNote(file, text, info);
+      await replaceNote(path.dirname(file), file, text, info);
       expect(await readFile(file, "utf8")).toBe(text);
     }
     expect(await readdir(dir)).toEqual(["note.md"]);
@@ -74,7 +74,7 @@ describe("replacing a note's text when something goes wrong", () => {
       const { file, info } = await note("the old text, é\n");
       fault.rename = "EBUSY";
       fault.inPlace = "ENOSPC";
-      await expect(replaceNote(file, text, info)).rejects.toThrow("ENOSPC");
+      await expect(replaceNote(path.dirname(file), file, text, info)).rejects.toThrow("ENOSPC");
       expect(await readFile(file, "utf8")).toBe("the old text, é\n");
     }
   });

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { readFileSync } from "node:fs";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { z, type ZodRawShape, type ZodType } from "zod";
 import { archiveEmail } from "./archive.js";
@@ -12,6 +12,7 @@ import { ringChat, type ChatResult } from "./notify.js";
 import { wakeAgent } from "./wake.js";
 import { doorbellsFor, enqueue, flushOutbox, recordRung, type Channel } from "./outbox.js";
 import { assertNoteFileName, listInbox, replyToInbox } from "./inbox.js";
+import { assertInside, readInside } from "./inside.js";
 import { localIso, senderFrom, type AnswerStatus } from "./note.js";
 import { replaceNote } from "./replace.js";
 import type { SyncHandle } from "./sync.js";
@@ -146,7 +147,7 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
     let emailCopy: string | undefined;
     let emailCopyError: string | undefined;
     try {
-      emailCopy = await archiveEmail(config.mailDir, { direction: "sent", from: config.doorbell.user, to: ring.to, subject: ring.subject, body: ring.body, date: new Date(), id: written.id, delivered: doorbell.rung ? "smtp" : "pending" });
+      emailCopy = await archiveEmail(config.mailDir, { direction: "sent", from: config.doorbell.user, to: ring.to, subject: ring.subject, body: ring.body, date: new Date(), id: written.id, delivered: doorbell.rung ? "smtp" : "pending" }, undefined, config.dir);
     } catch {
       emailCopyError = "The local copy of the email was not saved (the mail folder could not be written). The item and the doorbell are unaffected.";
     }
@@ -208,14 +209,16 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
       assertNoteFileName(args.file);
       return desk.writeFiles(async root => {
         const target = path.join(root, config.inboxDir, args.file);
+        await assertInside(root, path.dirname(target));
         const info = await lstat(target).catch(() => { throw new Error(`No note ${args.file} in the ${config.inboxDir} folder.`); });
         // A link would let a reply be written into some other file.
         if (info.isSymbolicLink() || info.nlink > 1) throw new Error(`Refused: ${args.file} is a symbolic or hard link, not a regular note file.`);
-        const before = await readFile(target, "utf8");
+        const before = await readInside(root, target);
+        if (before === null) throw new Error(`Refused: ${args.file} is not a regular note file.`);
         const after = replyToInbox(before, args.reply, localIso(now()));
         const changed = after !== before;
-        if (changed) await replaceNote(target, after, info);
-        return { files: changed ? [target] : [], message: `Handoff: reply to ${args.file}`, result: { file: args.file, replied: changed } };
+        if (changed) await replaceNote(root, target, after, info);
+        return { files: changed ? [target] : [], before: { [target]: before }, message: `Handoff: reply to ${args.file}`, result: { file: args.file, replied: changed } };
       });
     });
 

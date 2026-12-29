@@ -2,7 +2,8 @@
  * `handoff-desk config --client <name>`: the settings block for each MCP client, from one table.
  *
  * Most clients take the same JSON under `mcpServers`; a few differ (VS Code `servers`, Zed `context_servers`, Codex and Grok Build TOML), and
- * Windows needs `npx` run through `cmd /c`. `evidence` is honest: "verified" means the exact output was run against the real
+ * Windows needs `npx` run through `cmd /c`, with a variable that keeps cmd from running an npx.cmd out of the folder the client was
+ * started in. `evidence` is honest: "verified" means the exact output was run against the real
  * client and it started the server; "read" means the client's own command read the output back correctly but does not start
  * servers; "documented" means the shape comes from the client's own documentation and was not run here. `checked` says exactly
  * what was run (client version, system, command).
@@ -17,6 +18,8 @@ export type ClientSpec = {
   evidence: "verified" | "read" | "documented";
   /** What was run for "verified" and "read": the client version, the system and the command. */
   checked?: string;
+  /** The check was run (again) with the Windows variable above, which was added in 1.2.7; without this the output says it was not. */
+  checkedWithGuard?: true;
   /** Where the text goes, in words. Printed on stderr so stdout stays pasteable. */
   where: string;
   render(options: ClientOptions): string;
@@ -28,7 +31,9 @@ export type ClientSpec = {
 };
 
 const launch = ({ windows }: ClientOptions) => (windows ? { command: "cmd", args: ["/c", "npx", "-y", PACKAGE] } : { command: "npx", args: ["-y", PACKAGE] });
-const entry = (options: ClientOptions) => ({ ...launch(options), env: { HANDOFF_DIR: options.dir } });
+const GUARD = "NoDefaultCurrentDirectoryInExePath";
+const environment = ({ dir, windows }: ClientOptions): Record<string, string> => ({ HANDOFF_DIR: dir, ...(windows ? { [GUARD]: "1" } : {}) });
+const entry = (options: ClientOptions) => ({ ...launch(options), env: environment(options) });
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const under = (key: string) => (options: ClientOptions) => json({ [key]: { handoff: entry(options) } });
 // A JSON string is a valid TOML basic string for the text used here (escapes backslashes and quotes the same way).
@@ -37,20 +42,23 @@ const toml = (value: string) => JSON.stringify(value);
 const yamlString = (value: string) => JSON.stringify(value);
 const yamlList = (values: string[]) => `[${values.map(yamlString).join(", ")}]`;
 // OpenCode and Kilo Code share one shape: a `mcp` key, a local type, the command as one array and an `environment` key.
-const localEntry = (options: ClientOptions) => ({ type: "local", command: [launch(options).command, ...launch(options).args], enabled: true, environment: { HANDOFF_DIR: options.dir } });
+const localEntry = (options: ClientOptions) => ({ type: "local", command: [launch(options).command, ...launch(options).args], enabled: true, environment: environment(options) });
+
+/** The environment as lines of TOML or YAML. */
+const environmentLines = (options: ClientOptions, line: (name: string, value: string) => string) => Object.entries(environment(options)).map(([name, value]) => line(name, value));
 
 // Codex and Grok Build read the same two TOML tables from their config.toml.
 const serverTables = (options: ClientOptions) => {
   const { command, args } = launch(options);
-  return `[mcp_servers.handoff]\ncommand = ${toml(command)}\nargs = [${args.map(toml).join(", ")}]\n\n[mcp_servers.handoff.env]\nHANDOFF_DIR = ${toml(options.dir)}\n`;
+  return `[mcp_servers.handoff]\ncommand = ${toml(command)}\nargs = [${args.map(toml).join(", ")}]\n\n[mcp_servers.handoff.env]\n${environmentLines(options, (name, value) => `${name} = ${toml(value)}\n`).join("")}`;
 };
 
 export const CLIENTS: ClientSpec[] = [
   {
-    id: "claude-code", name: "Claude Code", evidence: "verified", checked: "Claude Code 2.1 on Windows 11 (claude mcp add, then the server connected); macOS and Linux not run.",
+    id: "claude-code", name: "Claude Code", evidence: "verified", checkedWithGuard: true, checked: "Claude Code 2.1 on Windows 11 (claude mcp add, then the server connected); macOS and Linux not run.",
     where: "Run this command in a terminal. Verified on Windows (PowerShell, with the quoted double dash and cmd /c); the macOS and Linux form follows Claude Code's documented syntax and was not run here.",
     render: options => options.windows
-      ? `claude mcp add handoff -e HANDOFF_DIR="${options.dir}" '--' cmd /c npx -y '${PACKAGE}'\n`
+      ? `claude mcp add handoff -e HANDOFF_DIR="${options.dir}" -e ${GUARD}=1 '--' cmd /c npx -y '${PACKAGE}'\n`
       : `claude mcp add handoff -e HANDOFF_DIR="${options.dir}" -- npx -y ${PACKAGE}\n`,
   },
   {
@@ -58,7 +66,7 @@ export const CLIENTS: ClientSpec[] = [
     where: "Run this command in a terminal on the computer that runs the OpenClaw Gateway, then `openclaw mcp doctor handoff --probe`. OpenClaw runs the server itself, so HANDOFF_DIR must be a folder on THAT computer (for a desk shared with another computer, a clone of the private repository: docs/cloud-agents.md). To expose only the answering tools, add --include 'handoff_pending,handoff_answer,handoff_capabilities'. See docs/openclaw.md.",
     render: options => {
       const { command, args } = launch(options);
-      return `openclaw mcp add handoff --command ${command} ${args.map(arg => `--arg ${arg.includes("@") ? `'${arg}'` : arg}`).join(" ")} --connect-timeout 60 --timeout 60 --env HANDOFF_DIR="${options.dir}"\n`;
+      return `openclaw mcp add handoff --command ${command} ${args.map(arg => `--arg ${arg.includes("@") ? `'${arg}'` : arg}`).join(" ")} --connect-timeout 60 --timeout 60 --env HANDOFF_DIR="${options.dir}"${options.windows ? ` --env ${GUARD}=1` : ""}\n`;
     },
   },
   { id: "claude-desktop", name: "Claude Desktop", evidence: "documented", where: "claude_desktop_config.json (Settings, Developer, Edit Config). Local servers only; restart the app.", render: under("mcpServers") },
@@ -76,7 +84,7 @@ export const CLIENTS: ClientSpec[] = [
     render: serverTables,
   },
   {
-    id: "grok-build", name: "Grok Build", evidence: "verified", checked: "Grok Build 2.0.25 on Windows 11, in a throwaway home: `grok mcp list-tools handoff` started the server from a config.toml with exactly this block and listed its 10 tools. In a real conversation Grok Build then sent an item and read the stand-in's reply. In one project's .grok/config.toml the server starts only after you trust the folder (`grok --trust`). Notes say `from: cursor`, the name Grok Build gives servers in a conversation. macOS and Linux not run.",
+    id: "grok-build", name: "Grok Build", evidence: "verified", checkedWithGuard: true, checked: "Grok Build 2.0.25 on Windows 11, in a throwaway home: `grok mcp list-tools handoff` started the server from a config.toml with exactly this block and listed its 10 tools. In a real conversation Grok Build then sent an item and read the stand-in's reply. In one project's .grok/config.toml the server starts only after you trust the folder (`grok --trust`). Notes say `from: cursor`, the name Grok Build gives servers in a conversation. macOS and Linux not run.",
     where: "~/.grok/config.toml (or .grok/config.toml in one project), or `grok mcp add handoff --env HANDOFF_DIR=<folder> -- <command>`.",
     render: serverTables,
   },
@@ -127,7 +135,7 @@ export const CLIENTS: ClientSpec[] = [
     where: "In the editor extension: a new file .continue/mcpServers/handoff.yaml in your workspace (or the same folder under your home folder); Continue reads every YAML file in that folder. In the Continue CLI (cn): paste the mcpServers list below into the config.yaml you pass with --config (the CLI did not read the folder file when tested).",
     render: options => {
       const { command, args } = launch(options);
-      return ["name: Handoff Desk", "version: 0.0.1", "schema: v1", "mcpServers:", "  - name: handoff", `    command: ${yamlString(command)}`, `    args: ${yamlList(args)}`, "    env:", `      HANDOFF_DIR: ${yamlString(options.dir)}`, ""].join("\n");
+      return ["name: Handoff Desk", "version: 0.0.1", "schema: v1", "mcpServers:", "  - name: handoff", `    command: ${yamlString(command)}`, `    args: ${yamlList(args)}`, "    env:", ...environmentLines(options, (name, value) => `      ${name}: ${yamlString(value)}`), ""].join("\n");
     },
   },
   {
@@ -135,7 +143,7 @@ export const CLIENTS: ClientSpec[] = [
     where: "Under the `extensions:` key in Goose's config.yaml (Windows %APPDATA%\\Block\\goose\\config\\config.yaml; macOS and Linux ~/.config/goose/config.yaml), or add the same values in the app: Extensions, Add custom extension, Command-line extension. Merge the handoff entry into the existing extensions key.",
     render: options => {
       const { command, args } = launch(options);
-      return ["extensions:", "  handoff:", "    type: stdio", "    name: handoff", "    enabled: true", `    cmd: ${yamlString(command)}`, `    args: ${yamlList(args)}`, "    env_keys: []", "    envs:", `      HANDOFF_DIR: ${yamlString(options.dir)}`, "    timeout: 300", ""].join("\n");
+      return ["extensions:", "  handoff:", "    type: stdio", "    name: handoff", "    enabled: true", `    cmd: ${yamlString(command)}`, `    args: ${yamlList(args)}`, "    env_keys: []", "    envs:", ...environmentLines(options, (name, value) => `      ${name}: ${yamlString(value)}`), "    timeout: 300", ""].join("\n");
     },
   },
   { id: "amazon-q", name: "Amazon Q Developer", evidence: "documented", where: "~/.aws/amazonq/default.json (or .amazonq/default.json in one project); the older mcp.json files are still read.", render: under("mcpServers") },
@@ -164,5 +172,6 @@ export function configCommand(args: string[], platform: string = process.platfor
   const client = CLIENTS.find(candidate => candidate.id === id);
   if (!client) return { err: `Unknown client "${id}". Choose one of: ${CLIENTS.map(candidate => candidate.id).join(", ")}.`, code: 1 };
   const options = { dir: value("--dir") ?? "~/handoff", windows: args.includes("--windows") || platform === "win32" };
-  return { out: client.render(options), err: `${client.name} [${client.evidence}]: ${client.where}${client.checked ? `\nChecked: ${client.checked}` : ""}\nThe first start downloads the package; if the client reports a timeout, run \`npx -y ${PACKAGE} config --list\` once and restart the client.`, code: 0 };
+  const checked = client.checked ? `\nChecked: ${client.checked}${options.windows && !client.checkedWithGuard ? ` That was before the ${GUARD} line was added.` : ""}` : "";
+  return { out: client.render(options), err: `${client.name} [${client.evidence}]: ${client.where}${checked}\nThe first start downloads the package; if the client reports a timeout, run \`npx -y ${PACKAGE} config --list\` once and restart the client.`, code: 0 };
 }

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { assertInside } from "./inside.js";
 import { localIso, safeTitle } from "./note.js";
 
 export type MailDirection = "sent" | "received";
@@ -26,10 +27,13 @@ function render(record: MailRecord, tz?: string): string {
 
 /**
  * Saves one email as a markdown file under `<root>/<YYYY-MM>/`. Never overwrites: two emails with the same minute
- * and subject get " (2)", " (3)". Returns the file's path.
+ * and subject get " (2)", " (3)". Returns the file's path. A mail folder inside `desk` (the default) must really be there: the agent
+ * could push a link in its place. One the user put elsewhere is used as it is.
  */
-export async function archiveEmail(root: string, record: MailRecord, tz?: string): Promise<string> {
+export async function archiveEmail(root: string, record: MailRecord, tz?: string, desk?: string): Promise<string> {
   const dir = path.join(root, localIso(record.date, tz).slice(0, 7));
+  const relative = desk === undefined ? ".." : path.relative(desk, root);
+  if (desk !== undefined && !path.isAbsolute(relative) && relative.split(path.sep)[0] !== "..") await assertInside(desk, dir);
   await mkdir(dir, { recursive: true });
   const base = mailFileName(record, tz).replace(/\.md$/, "");
   for (let n = 1; n < 100; n++) {

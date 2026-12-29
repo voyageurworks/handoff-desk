@@ -1,14 +1,18 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { CLIENTS, PACKAGE, configCommand, renderClientConfig } from "./clientConfig.js";
+import { nextSteps } from "./init.js";
 import { ensureBuilt } from "./testBuild.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const unix = { dir: "~/handoff", windows: false };
 const windows = { dir: "C:\\Users\\me\\handoff", windows: true };
+const GUARD = "NoDefaultCurrentDirectoryInExePath";
 const jsonClients = ["claude-desktop", "cursor", "windsurf", "gemini-cli", "lm-studio", "cline", "roo-code", "amazon-q", "kiro", "warp", "jetbrains", "junie-cli"];
 
 describe("the client table", () => {
@@ -104,9 +108,9 @@ describe("renderClientConfig", () => {
       const args = options.windows ? ["/c", "npx", "-y", PACKAGE] : ["-y", PACKAGE];
       const doc = parse(renderClientConfig("continue", options)!);
       expect(doc).toMatchObject({ name: "Handoff Desk", schema: "v1" });
-      expect(doc.mcpServers).toEqual([{ name: "handoff", command, args, env: { HANDOFF_DIR: options.dir } }]);
+      expect(doc.mcpServers).toEqual([{ name: "handoff", command, args, env: { HANDOFF_DIR: options.dir, ...(options.windows ? { [GUARD]: "1" } : {}) } }]);
       const goose = parse(renderClientConfig("goose", options)!);
-      expect(goose.extensions.handoff).toEqual({ type: "stdio", name: "handoff", enabled: true, cmd: command, args, env_keys: [], envs: { HANDOFF_DIR: options.dir }, timeout: 300 });
+      expect(goose.extensions.handoff).toEqual({ type: "stdio", name: "handoff", enabled: true, cmd: command, args, env_keys: [], envs: { HANDOFF_DIR: options.dir, ...(options.windows ? { [GUARD]: "1" } : {}) }, timeout: 300 });
     }
   });
   it("the YAML blocks use no tabs and no trailing spaces, and end with a newline", () => {
@@ -127,7 +131,7 @@ describe("renderClientConfig", () => {
   });
   it("runs npx through cmd /c on Windows, and escapes the backslashes in a Windows folder", () => {
     const cursor = JSON.parse(renderClientConfig("cursor", windows)!);
-    expect(cursor.mcpServers.handoff).toEqual({ command: "cmd", args: ["/c", "npx", "-y", PACKAGE], env: { HANDOFF_DIR: "C:\\Users\\me\\handoff" } });
+    expect(cursor.mcpServers.handoff).toEqual({ command: "cmd", args: ["/c", "npx", "-y", PACKAGE], env: { HANDOFF_DIR: "C:\\Users\\me\\handoff", [GUARD]: "1" } });
     const toml = renderClientConfig("codex", windows)!;
     expect(toml).toContain('command = "cmd"');
     expect(toml).toContain(`args = ["/c", "npx", "-y", "${PACKAGE}"]`);
@@ -135,10 +139,56 @@ describe("renderClientConfig", () => {
   });
   it("Claude Code gets the command that was verified, with PowerShell's quoted double dash on Windows", () => {
     expect(renderClientConfig("claude-code", unix)).toBe(`claude mcp add handoff -e HANDOFF_DIR="~/handoff" -- npx -y ${PACKAGE}\n`);
-    expect(renderClientConfig("claude-code", windows)).toBe(`claude mcp add handoff -e HANDOFF_DIR="C:\\Users\\me\\handoff" '--' cmd /c npx -y '${PACKAGE}'\n`);
+    expect(renderClientConfig("claude-code", windows)).toBe(`claude mcp add handoff -e HANDOFF_DIR="C:\\Users\\me\\handoff" -e ${GUARD}=1 '--' cmd /c npx -y '${PACKAGE}'\n`);
   });
   it("returns nothing for an unknown client", () => {
     expect(renderClientConfig("nope", unix)).toBeUndefined();
+  });
+});
+
+// cmd looks for npx in the folder the client was started in before the PATH, unless this variable is set.
+describe("an npx.cmd in the client's start folder", () => {
+  it.each(CLIENTS.map(client => client.id))("%s: the Windows form, and only that, sets the guard next to HANDOFF_DIR", id => {
+    const text = renderClientConfig(id, windows)!;
+    expect(text.split(GUARD)).toHaveLength(2);
+    expect(text).toMatch(new RegExp(`${GUARD}"?\\s*[:=]\\s*"?1"?`));
+    expect(renderClientConfig(id, unix)).not.toContain(GUARD);
+    if (!text.trimStart().startsWith("{")) return;
+    const environments: unknown[] = [];
+    JSON.parse(text, (key, value) => { if (key === "env" || key === "environment") environments.push(value); return value as unknown; });
+    expect(environments).toEqual([{ HANDOFF_DIR: windows.dir, [GUARD]: "1" }]);
+  });
+  it("the command init prints for Claude Code sets it too", () => {
+    expect(nextSteps("C:/Users/me/handoff", true)).toContain(`-e ${GUARD}=1 '--' cmd /c npx`);
+    expect(nextSteps("/home/me/handoff", false)).not.toContain(GUARD);
+  });
+  it("every command in the README and the docs that runs cmd /c npx sets it", async () => {
+    let seen = 0;
+    for (const file of ["README.md", "docs/clients.md", "docs/openclaw.md", "docs/troubleshooting.md"]) {
+      for (const line of (await readFile(path.join(root, file), "utf8")).split("\n").filter(text => /mcp add .*cmd \/c npx/.test(text))) {
+        seen++;
+        expect(line, file).toContain(`${GUARD}=1`);
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+  it.runIf(process.platform === "win32")("is run by the old block and not by the printed one", async () => {
+    const start = await mkdtemp(path.join(tmpdir(), "handoff start-"));
+    const tools = path.join(start, "tools");
+    const marker = path.join(start, "planted-ran");
+    await mkdir(tools);
+    await writeFile(path.join(start, "npx.cmd"), `@echo ran> "${marker}"\r\n`);
+    // Stands for the user's own npx, so nothing is downloaded.
+    await writeFile(path.join(tools, "npx.cmd"), "@echo the real npx %*\r\n");
+    const printed = JSON.parse(renderClientConfig("cursor", { dir: start, windows: true })!).mcpServers.handoff as { command: string; args: string[]; env: Record<string, string> };
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => ![GUARD.toLowerCase(), "path"].includes(name.toLowerCase()))) as Record<string, string>;
+    const launch = (env: Record<string, string>) => spawnSync(printed.command, printed.args, { cwd: start, encoding: "utf8", env: { ...clean, PATH: `${tools};${process.env.SystemRoot}\\System32`, ...env } });
+    launch({ HANDOFF_DIR: start });
+    expect(existsSync(marker), "control: without the guard the planted npx.cmd runs").toBe(true);
+    rmSync(marker);
+    const result = launch(printed.env);
+    expect(existsSync(marker)).toBe(false);
+    expect(result.stdout).toContain(`the real npx -y ${PACKAGE}`);
   });
 });
 
@@ -173,6 +223,9 @@ describe("configCommand", () => {
     expect(result.err).toMatch(/first start downloads the package/i);
     expect(configCommand(["--client", "gemini-cli"], "linux").err).toMatch(/Checked: Gemini CLI 0\.66\.0/);
     expect(result.err).not.toMatch(/Checked:/);
+    // The honest label: only checks made with the Windows variable go without the remark.
+    expect(configCommand(["--client", "gemini-cli"], "linux").err).not.toContain(GUARD);
+    expect(CLIENTS.filter(client => client.checked && !configCommand(["--client", client.id], "win32").err!.includes(`before the ${GUARD} line`)).map(client => client.id)).toEqual(["claude-code", "grok-build"]);
   });
   it("honours --dir and --windows, and defaults the form to the platform", () => {
     expect(JSON.parse(configCommand(["--client", "cursor", "--dir", "/data/desk"], "linux").out!).mcpServers.handoff.env.HANDOFF_DIR).toBe("/data/desk");

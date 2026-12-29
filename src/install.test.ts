@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -78,6 +78,21 @@ describe("--write", () => {
     expect(backups).toHaveLength(1);
     expect(await read(path.join(path.dirname(target), backups[0]))).toBe(original);
     expect(result.message).toContain(backups[0]);
+  });
+
+  // The file often holds other servers' tokens. Windows has no such modes; its files take the folder's permissions.
+  it.skipIf(process.platform === "win32").each([0o600, 0o640, 0o400])("keeps the file's own mode (%o), and gives it to the backup", async mode => {
+    const h = await home();
+    const target = path.join(h, ".cursor", "mcp.json");
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, JSON.stringify({ mcpServers: { other: { command: "x", env: { API_KEY: secret } } } }), "utf8");
+    await chmod(target, mode);
+    const result = await installClient("cursor", { ...base, home: h, write: true });
+    expect(result.code).toBe(0);
+    const names = await files(path.dirname(target));
+    expect(names).toHaveLength(2);
+    for (const name of names) expect(((await stat(path.join(path.dirname(target), name))).mode & 0o777).toString(8), name).toBe(mode.toString(8));
+    expect(JSON.parse(await read(target)).mcpServers.handoff).toEqual(entry);
   });
 
   it("a second run changes nothing and makes no new backup", async () => {

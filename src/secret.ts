@@ -1,4 +1,5 @@
 import { exec } from "node:child_process";
+import { guardPrograms } from "./programs.js";
 
 export type PasswordSource = { pass?: string; passCommand?: string };
 export type PasswordResult = { pass?: string; reason?: string };
@@ -16,6 +17,7 @@ const COMMAND_MS = 10_000;
 export async function resolvePassword(source: PasswordSource, timeoutMs: number = COMMAND_MS, settingName: string = "HANDOFF_MAIL_PASSWORD_COMMAND"): Promise<PasswordResult> {
   if (source.pass) return { pass: source.pass };
   if (!source.passCommand) return {};
+  guardPrograms();
   return new Promise(resolve => {
     exec(source.passCommand!, { timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024, encoding: "utf8" }, (error, stdout) => {
       if (error) {

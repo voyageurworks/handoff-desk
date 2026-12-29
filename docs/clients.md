@@ -16,7 +16,7 @@ Keep secrets such as the mail app password out of these files: use `HANDOFF_ENV_
 
 ## Claude Code, Cursor and Codex in one line each
 
-No clone needed: these use the published package. On Windows put `cmd /c` in front of `npx` (the sections below show the exact form). Restart or reload the client afterwards.
+No clone needed: these use the published package. On Windows put `cmd /c` in front of `npx` and add the variable `NoDefaultCurrentDirectoryInExePath=1` next to `HANDOFF_DIR`: without it Windows would run an `npx.cmd` that lies in the folder the client was started in. `config --client <name>` prints the exact form. Restart or reload the client afterwards.
 
 | Client | Command |
 | --- | --- |
@@ -127,7 +127,9 @@ npx -y @voyageurworks/handoff-desk config --client opencode      # prints the bl
 npx -y @voyageurworks/handoff-desk install --client gemini-cli   # dry run; add --write to edit the file (see below)
 ```
 
-Each client has its own shape; the generator knows them (VS Code `servers`, OpenCode and Kilo Code `mcp` with the command as one array, Amp `amp.mcpServers`, Codex and Grok Build TOML, Continue and Goose YAML) and puts `cmd /c` before `npx` on Windows. The last column says what was actually run, never more.
+Each client has its own shape; the generator knows them (VS Code `servers`, OpenCode and Kilo Code `mcp` with the command as one array, Amp `amp.mcpServers`, Codex and Grok Build TOML, Continue and Goose YAML) and on Windows puts `cmd /c` before `npx` and sets `NoDefaultCurrentDirectoryInExePath` next to `HANDOFF_DIR`. The last column says what was actually run, never more; 1.2.7 added that variable, and only Claude Code (2.1.358) and Grok Build (2.0.25) were run again with it.
+
+Set up on Windows with an older version? Run `config` or `install --client <name> --write --force` again to add the variable; your other settings stay.
 
 | Client | Where it goes | `install` can write it | Evidence |
 | --- | --- | --- | --- |
@@ -166,7 +168,7 @@ These four are outside the supported set for now. The generator still prints a b
 `handoff-desk install --client <name>` adds the handoff entry to the client's own settings file. It is careful because it changes a file outside this project:
 
 - **Dry run by default.** It prints the file it would change and only the handoff entry, never the rest of the file. `--write` makes the change.
-- It adds one entry and leaves the rest of the file as it was (other servers, other settings, the indentation and the line endings), makes a timestamped backup first (never over an earlier one), and writes through a temporary file.
+- It adds one entry and leaves the rest of the file as it was (other servers, other settings, the indentation and the line endings), makes a timestamped backup first (never over an earlier one), and writes through a temporary file. On macOS and Linux the file and its backup keep the file's permissions.
 - It refuses what it cannot read exactly: comments or a trailing comma (so JSONC files), a link, a folder where the file should be. It stops if the file changes while it works.
 - A `handoff` entry that is already there and differs is left alone unless you pass `--force`; then the command and arguments are updated and everything else in the entry, including secrets already in its `env`, is kept.
 - It can edit Cursor, Gemini CLI, LM Studio, Amp and Kiro (Kiro is not supported yet, see above). For every other client it tells you to use `config`.

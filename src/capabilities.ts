@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { assertInside } from "./inside.js";
 
 /** `unedited`: some bullet or the About text is still a `<placeholder>` from the template, so these lists aren't the user's own yet. */
 export type Capabilities = { about: string; alone: string[]; askFirst: string[]; never: string[]; unreadable: string[]; unedited: boolean };
@@ -18,10 +19,12 @@ const bullets = (lines: string[]) => lines.map(line => line.match(/^\s*[-*]\s+(.
 
 /**
  * What the user's handoff.md says the agent may do alone, must ask first, and must never do.
- * A section that is missing or empty is listed in `unreadable`, never guessed.
+ * A section that is missing or empty is listed in `unreadable`, never guessed. Throws when the file is a link that leads out of `dir`.
  */
 export async function capabilitiesIn(dir: string): Promise<Capabilities> {
-  const text = await readFile(path.join(dir, "handoff.md"), "utf8").catch(() => "");
+  const file = path.join(dir, "handoff.md");
+  const text = await readFile(file, "utf8").catch(() => "");
+  await assertInside(dir, file);
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
   const found = Object.fromEntries(SECTIONS.map(name => [name, sectionLines(lines, name)]));
   const about = (found["About me"] ?? []).join(" ").replace(/\s+/g, " ").trim();

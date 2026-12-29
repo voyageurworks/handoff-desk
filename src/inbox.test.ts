@@ -31,6 +31,13 @@ describe("inbox notes", () => {
     expect(replied).toContain("status: answered");
     expect(replied.replace(/\r\n/g, "")).not.toContain("\n");
   });
+  it("a reply marks the note answered where its status is read, however the agent wrote the front matter", () => {
+    for (const front of ["---\nstatus: new\n--- ", "---\nstatus: old\nstatus: new\n---", "\uFEFF---\nStatus: new\n---", "---\nfrom: agent\n---"]) {
+      const text = `${front}\n# A\n\nbody\n`;
+      expect(parseInboxNote(text, "a.md"), front).toMatchObject({ status: "new", title: "A", body: "body" });
+      expect(parseInboxNote(replyToInbox(text, "ok", "t"), "a.md"), front).toMatchObject({ status: "answered", title: "A", body: "body", replied: true });
+    }
+  });
   it("refuses a reply that contains a secret", () => {
     expect(() => replyToInbox("# A\n", "api_key=sk-abcdefghijklmnopqrstuv", "t")).toThrow(/Refused/);
   });

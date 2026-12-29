@@ -1,6 +1,7 @@
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { findSecret } from "./note.js";
+import { assertInside, readInside } from "./inside.js";
+import { fieldOf, findSecret, frontMatterEnd, setField } from "./note.js";
 
 /** Where the agent leaves things for Claude: questions, ideas, requests. Claude answers under the note. */
 export const INBOX_DIR = "Inbox";
@@ -12,13 +13,14 @@ const same = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 function split(text: string): { meta: Record<string, string>; lines: string[] } {
   const normalized = text.replace(/^﻿/, "").replace(/\r\n/g, "\n");
-  const match = normalized.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  const lines = normalized.split("\n");
+  const end = frontMatterEnd(lines);
   const meta: Record<string, string> = {};
-  if (match) for (const line of match[1].split("\n")) {
-    const pair = line.match(/^([A-Za-z_]+):\s*(.*)$/);
-    if (pair) meta[pair[1].toLowerCase()] = pair[2].trim().replace(/^(["'])(.*)\1$/, "$2");
+  for (const line of lines.slice(1, Math.max(end, 1))) {
+    const field = fieldOf(line);
+    if (field) meta[field.key] = field.value;
   }
-  return { meta, lines: (match ? match[2] : normalized).split("\n") };
+  return { meta, lines: lines.slice(end + 1) };
 }
 
 /** The agent may write free-form: no front matter means "new" (or "answered" once Claude's reply is under it). */
@@ -63,14 +65,8 @@ export function replyToInbox(text: string, reply: string, at: string): string {
   const already = (existing: string) => same(existing).startsWith(same(reply)) && (same(existing).slice(same(reply).length).trimStart() === "" || same(existing).slice(same(reply).length).trimStart().startsWith("#"));
   if (repliesIn(lines).some(already)) return text;
   // A byte-order mark before the front matter (some editors save one) is kept, and the front matter still found.
-  if (lines[0].replace(/^﻿/, "") === "---") {
-    const close = lines.findIndex((line, index) => index > 0 && line === "---");
-    if (close > 0) {
-      const statusAt = lines.findIndex((line, index) => index > 0 && index < close && /^status:/i.test(line));
-      if (statusAt > 0) lines[statusAt] = "status: answered";
-      else lines.splice(close, 0, "status: answered");
-    }
-  }
+  const close = frontMatterEnd([lines[0].replace(/^\uFEFF/, ""), ...lines.slice(1)]);
+  if (close > 0) setField(lines, close, "status", "answered");
   const base = lines.join(eol).replace(/\s+$/, "");
   return [base, "", `## Claude's reply (${at})`, "", reply.trim().replace(/\r?\n/g, eol), ""].join(eol);
 }
@@ -86,6 +82,7 @@ export function assertNoteFileName(file: string): void {
 /** Every note in the Inbox folder, oldest file name first; a README there is how-to, not a message. */
 export async function listInbox(root: string, status?: string, inboxDir: string = INBOX_DIR): Promise<InboxNote[]> {
   const dir = path.join(root, inboxDir);
+  await assertInside(root, dir);
   let names: string[];
   try {
     names = await readdir(dir);
@@ -96,8 +93,8 @@ export async function listInbox(root: string, status?: string, inboxDir: string 
   // computer, and one odd entry (a folder named x.md) must not hide the other notes.
   const read = async (name: string): Promise<InboxNote | null> => {
     try {
-      const full = path.join(dir, name);
-      return (await lstat(full)).isFile() ? parseInboxNote(await readFile(full, "utf8"), name) : null;
+      const text = await readInside(root, path.join(dir, name));
+      return text === null ? null : parseInboxNote(text, name);
     } catch {
       return null;
     }

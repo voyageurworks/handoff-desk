@@ -86,10 +86,10 @@ npx -y @voyageurworks/handoff-desk init ~/handoff-demo
 claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -- npx -y @voyageurworks/handoff-desk
 ```
 
-On **Windows PowerShell**, run `npx` through `cmd /c` and write the double dash in quotes (PowerShell 5.1 drops a bare `--`, and `claude` then reports `missing required argument 'commandOrUrl'`):
+On **Windows PowerShell**, run `npx` through `cmd /c` and write the double dash in quotes (PowerShell 5.1 drops a bare `--`, and `claude` then reports `missing required argument 'commandOrUrl'`). The second `-e` keeps Windows from running an `npx.cmd` that lies in the folder you start Claude Code in:
 
 ```powershell
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" '--' cmd /c npx -y '@voyageurworks/handoff-desk'
+claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
 ```
 
 **3. Start the stand-in agent** in a second terminal and leave it running. It answers every waiting item with a fixed line. In macOS or Linux shells:
@@ -254,7 +254,7 @@ Set these as environment variables in your MCP client's config.
 | `HANDOFF_SYNC` | `auto` | `auto`: sync through git when `HANDOFF_DIR` is a work tree with an upstream. `git`: require it (an error otherwise). `off`: local folder only |
 | `HANDOFF_REMOTE` | none | Clone this repository into `HANDOFF_DIR` the first time a desk tool is used |
 | `HANDOFF_GIT_NAME`, `HANDOFF_GIT_EMAIL` | the repository's git config, else `handoff-desk` | Identity for the desk's commits |
-| `HANDOFF_INBOX_DIR` | `Inbox` | Folder where the agent leaves notes for Claude |
+| `HANDOFF_INBOX_DIR` | `Inbox` | Folder inside the desk where the agent leaves notes for Claude; one that leads out of the desk is refused |
 | `HANDOFF_SUBJECT_PREFIX` | `Handoff` | Subject of the doorbell email: `[<prefix> errand #3] ...` |
 | `HANDOFF_TELEGRAM_BOT_TOKEN`, `HANDOFF_TELEGRAM_BOT_TOKEN_COMMAND` | none | Optional Telegram doorbell: the bot's token, or a command that prints it (see [Chat doorbells](#chat-doorbells-telegram-and-slack)) |
 | `HANDOFF_TELEGRAM_CHAT_ID` | none | The chat the bot writes to (a number; a group's starts with `-`; or a public `@channel`) |
@@ -280,7 +280,7 @@ Besides the email, handoff-desk can post a short message to Telegram and/or Slac
 
 ## Generate a client config
 
-`handoff-desk config --client <name>` prints the settings block for an MCP client, with the right key for that client (VS Code, Zed, Codex, Grok Build, OpenCode, Kilo Code, Amp, Continue and Goose differ from the rest) and `cmd /c` for `npx` on Windows. `handoff-desk config --list` shows all 23 clients and how sure we are of each: **verified** means that exact output was run against the real client and it started the server (Claude Code, Codex, Gemini CLI, Goose, Grok Build, the Junie CLI, OpenCode, the Kilo CLI and the Continue CLI, all on Windows 11), **read** means the client's own command read it back correctly without starting it (Amp), **documented** means it follows the client's own documentation but was not run here. The line after the config says exactly what was run.
+`handoff-desk config --client <name>` prints the settings block for an MCP client, with the right key for that client (VS Code, Zed, Codex, Grok Build, OpenCode, Kilo Code, Amp, Continue and Goose differ from the rest) and, on Windows, `cmd /c` for `npx` plus a variable that keeps Windows from running an `npx.cmd` out of the folder the client was started in. `handoff-desk config --list` shows all 23 clients and how sure we are of each: **verified** means that exact output was run against the real client and it started the server (Claude Code, Codex, Gemini CLI, Goose, Grok Build, the Junie CLI, OpenCode, the Kilo CLI and the Continue CLI, all on Windows 11), **read** means the client's own command read it back correctly without starting it (Amp), **documented** means it follows the client's own documentation but was not run here. The line after the config says exactly what was run, and whether that was before 1.2.7 added the Windows variable (it was run again with it for Claude Code and Grok Build).
 
 ```sh
 npx -y @voyageurworks/handoff-desk config --client cursor --dir ~/handoff > mcp.json
@@ -295,6 +295,7 @@ The [quick start](#quick-start-5-minutes-no-real-agent-needed) uses the stand-in
 ## Safety
 
 - Anything that looks like a password, code, token or key is refused before it is written or emailed. This is pattern matching, not a guarantee: do not put secrets in requests.
+- Whoever can write to a shared desk can put files and links in it. handoff-desk never starts a program from there and refuses to read or write through a link that leads out of the desk (since 1.2.7; see [SECURITY.md](SECURITY.md)). Update older versions.
 - Use a **private** repository for a git-synced desk. Every task and reply is pushed to its remote and kept in its history.
 - Do not put an access token inside `HANDOFF_REMOTE` (a URL like `https://token@host/...`): git stores the URL in plain text in the clone's config. Use your normal git credential helper or an SSH key instead.
 - Your agent acts with your authority, and some agents act on your behalf in ways that bind you. Read `handoff.md` before relying on it, and keep the "ask first" and "never" lists honest.
