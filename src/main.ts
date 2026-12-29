@@ -6,6 +6,7 @@ import { expandHome, loadConfig, syncEnv } from "./config.js";
 import { formatDoctor, runDoctor } from "./doctor.js";
 import { initDesk, nextSteps } from "./init.js";
 import { INSTALLABLE, installClient } from "./install.js";
+import { guardPrograms } from "./programs.js";
 import { buildServer, packageVersion } from "./server.js";
 import { setupCommand, terminalAsk } from "./setup.js";
 import { runStandIn } from "./standin.js";
@@ -13,6 +14,7 @@ import { detectSync, ensureClone, git, type SyncHandle } from "./sync.js";
 
 const USAGE = "Usage: handoff-desk [--help | --version | setup | init [dir] | stand-in [--once] [--git] | config --client <name> | config --list | install --client <name> | doctor]\n  (no argument)  start the MCP server on stdio\n  setup          guided setup: asks who sends and who answers, creates the desk, prints every step (--prompt: a block to paste into an AI assistant)\n  init [dir]     create the desk folder and a handoff.md to edit (default: HANDOFF_DIR or ~/handoff)\n  stand-in       a stand-in agent that answers waiting items, for testing\n  config         print the settings block for an MCP client (--list shows the clients)\n  install        add the server to a client's own settings file (dry run unless --write)\n  doctor         check the setup and say what to fix (--client <name> reads that client's settings; --ping sends a test message to Telegram and Slack)";
 
+guardPrograms();
 const [command, ...rest] = process.argv.slice(2);
 const config = loadConfig();
 if (command !== "doctor") for (const warning of config.warnings) console.error(`handoff-desk: ${warning}`);
@@ -40,7 +42,10 @@ Docs: https://github.com/voyageurworks/handoff-desk#readme`);
   await buildServer(config, resolveSync).connect(new StdioServerTransport());
 } else if (command === "init") {
   const dir = rest[0] ? expandHome(rest[0]) : config.dir;
-  const { created, kept } = await initDesk(dir, { inboxDir: config.inboxDir });
+  const { created, kept } = await initDesk(dir, { inboxDir: config.inboxDir }).catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
   const inRepo = await git(dir, ["rev-parse", "--is-inside-work-tree"]).then(() => true, () => false);
   console.log(`Desk folder: ${dir}\nCreated: ${created.join(", ") || "nothing"}\nKept as it was: ${kept.join(", ") || "nothing"}\n${nextSteps(dir, process.platform === "win32")}${inRepo ? "\nThis folder is in a git repository: keep that repository PRIVATE, because desk notes are pushed to its remote." : ""}`);
 } else if (command === "setup") {

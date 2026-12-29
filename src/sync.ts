@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { guardPrograms } from "./programs.js";
 
 const run = promisify(execFile);
 
@@ -32,6 +33,7 @@ const ALLOWED_PROTOCOLS = "file:https:ssh";
 export const READ_GIT_TIMEOUT_MS = 15_000;
 
 export async function git(cwd: string, args: string[], timeoutMs: number = GIT_TIMEOUT_MS): Promise<string> {
+  guardPrograms();
   try {
     const { stdout } = await run("git", args, { cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024, timeout: timeoutMs, env: { ...process.env, ...NO_PROMPT_ENV, GIT_ALLOW_PROTOCOL: ALLOWED_PROTOCOLS } });
     return stdout.trim();

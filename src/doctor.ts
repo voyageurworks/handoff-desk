@@ -1,15 +1,16 @@
-import { execFile } from "node:child_process";
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, readdir, stat } from "node:fs/promises";
 import os from "node:os";
-import { promisify } from "node:util";
+import path from "node:path";
 import { capabilitiesIn } from "./capabilities.js";
 import { CLIENTS } from "./clientConfig.js";
 import { loadConfig, syncEnv } from "./config.js";
+import { assertInside, readInside } from "./inside.js";
 import { clientEnv } from "./install.js";
+import { parseNote } from "./note.js";
 import { ringSlack, ringTelegram, validSlackWebhook, validTelegramChat, validTelegramToken } from "./notify.js";
 import { pendingCount } from "./outbox.js";
 import { validAgentId, validHookToken, wakeAgent, wakeUrl } from "./wake.js";
-import { detectSync } from "./sync.js";
+import { detectSync, git as runGit } from "./sync.js";
 
 /**
  * `handoff-desk doctor`: checks the setup and says what to fix. It reads settings the way the server does (and, with
@@ -31,7 +32,6 @@ export type DoctorOptions = {
 export type DoctorResult = { checks: Check[]; code: number };
 
 const MIN_NODE = 22;
-const run = promisify(execFile);
 
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResult> {
   const checks: Check[] = [];
@@ -63,16 +63,36 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   else add("Desk folder", "ok", config.dir);
 
   if (folder?.isDirectory()) {
-    const capabilities = await capabilitiesIn(config.dir).catch(() => null);
-    if (!capabilities) add("handoff.md", "warn", "Missing or unreadable; handoff-desk init creates a template to edit.");
+    // capabilitiesIn reports a missing file as four empty sections, so look for the file itself first.
+    const present = await access(path.join(config.dir, "handoff.md"), constants.R_OK).then(() => true, () => false);
+    const capabilities = present ? await capabilitiesIn(config.dir).catch((error: unknown) => error as Error) : null;
+    if (capabilities instanceof Error) add("handoff.md", "warn", capabilities.message);
+    else if (!capabilities) add("handoff.md", "warn", "Missing or unreadable; handoff-desk init creates a template to edit.");
     else if (capabilities.unedited) add("handoff.md", "warn", "Still the template; fill it in so the agent knows what it may do alone.");
+    else if (capabilities.unreadable.length) add("handoff.md", "warn", `Nothing found under: ${capabilities.unreadable.join(", ")}. The agent gets no rules from an empty or missing section.`);
     else add("handoff.md", "ok", "Edited.");
+
+    // A note the parser can't read is left out of every list, so its sender would wait for ever.
+    const deskDir = config.desk.deskDir;
+    const leaks: string[] = [];
+    for (const target of [deskDir, path.join(config.dir, config.inboxDir)]) await assertInside(config.dir, target).catch((error: Error) => leaks.push(error.message));
+    if (leaks.length) add("Links", "fail", `${leaks.join(" ")} The tools that use it stop here; replace it with a normal folder.`);
+    const names = (await assertInside(config.dir, deskDir).then(() => readdir(deskDir)).catch(() => [] as string[])).filter(name => name.endsWith(".md") && name.toLowerCase() !== "readme.md");
+    const broken: string[] = [];
+    for (const name of names) {
+      const file = path.join(deskDir, name);
+      // Links are left out of the lists too.
+      const text = await readInside(config.dir, file).catch(() => null);
+      if (text === null || !parseNote(text, name)?.status) broken.push(name);
+    }
+    if (broken.length) add("Notes", "warn", `${broken.length} of ${names.length} can't be read as a desk item, so nobody sees ${broken.length === 1 ? "it" : "them"}: ${broken.slice(0, 3).join(", ")}${broken.length > 3 ? ", ..." : ""}. A note starts with a block between two --- lines that holds at least id: (a number) and status:.`);
+    else if (names.length) add("Notes", "ok", `${names.length} in the desk, all readable.`);
   }
 
   if (config.sync === "off") {
     add("Git sync", "info", "Off: the desk is a plain local folder.");
   } else {
-    const git = await run("git", ["--version"]).then(result => result.stdout.trim(), () => null);
+    const git = await runGit(process.cwd(), ["--version"]).catch(() => null);
     if (git) {
       add("Git sync", "ok", `${git}; sync is ${config.sync}.`);
       // What the server will actually do with this folder, so a desk that was meant to sync is not found out to be local-only later.

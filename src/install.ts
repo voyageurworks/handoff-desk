@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CLIENTS, type ClientOptions } from "./clientConfig.js";
 
@@ -9,7 +9,8 @@ import { CLIENTS, type ClientOptions } from "./clientConfig.js";
  * It changes a file outside this project, so it is deliberately cautious. It only knows clients whose user file is strict
  * JSON in a documented place; it shows a dry run unless told to write; it adds one entry and leaves everything else in the
  * file as it was (other servers, other keys, indent, line endings); it makes a backup first, never over an earlier one; it
- * refuses what it cannot read exactly (comments, a link, a folder in the way); it writes through a temporary file; and it
+ * refuses what it cannot read exactly (comments, a link, a folder in the way); it writes through a temporary file; it keeps the file's
+ * mode, for the backup too, because the file may hold other servers' tokens; and it
  * stops if the file changed while it was working. An entry that already exists and differs is only updated with --force,
  * and then its other settings, including secrets in its env, are kept. It never prints the file or another server's settings.
  */
@@ -101,6 +102,7 @@ export async function installClient(id: string, options: InstallOptions): Promis
       const candidate = `${target}.handoff-desk-backup-${date}${n ? `-${n}` : ""}`;
       try {
         await copyFile(target, candidate, constants.COPYFILE_EXCL);
+        await chmod(candidate, info.mode & 0o777);
         backup = candidate;
         break;
       } catch (error) {
@@ -110,7 +112,9 @@ export async function installClient(id: string, options: InstallOptions): Promis
   }
   const temporary = `${target}.handoff-desk-${process.pid}.tmp`;
   try {
-    await writeFile(temporary, output, { encoding: "utf8", flag: "wx" });
+    // Private from the first byte on; a file that is new gets the usual mode.
+    await writeFile(temporary, output, { encoding: "utf8", flag: "wx", ...(info ? { mode: 0o600 } : {}) });
+    if (info) await chmod(temporary, info.mode & 0o777);
     await rename(temporary, target);
   } catch (error) {
     await unlink(temporary).catch(() => undefined);

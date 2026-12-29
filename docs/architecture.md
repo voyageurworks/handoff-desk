@@ -37,10 +37,11 @@ A note is markdown with a small front matter block (`id`, `type`, `status`, time
 
 ## What happens on a read or wait
 
-The server pulls (with git sync on), reads the note, and returns the reply. Only regular files named like notes are read; links and folders are skipped. `handoff_wait` repeats this for up to 50 seconds.
+The server pulls (with git sync on), reads the note, and returns the reply. Only regular files named like notes are read; links and folders are skipped. When `Desk/` or `Inbox/` itself, or a folder above it, is a link that leads out of the desk folder, the call is refused. `handoff_wait` repeats this for up to 50 seconds.
 
 ## Trust boundaries
 
 - The agent's text is untrusted input to your client: the tool descriptions say so, and replies that look like they hold a secret are refused.
+- Whoever can push to the desk controls its files. No program is started from the desk or from the client's start folder, and nothing is read, written or deleted through a link that leads out of the desk (asked again right before each use, because every pull can bring a new link). The desk folder itself may be a link.
 - Git remotes may use only `file`, `https` and `ssh` transports, and credentials inside a URL are removed from error messages.
 - Nothing runs on a schedule and nothing is sent anywhere you did not configure. See [SECURITY.md](../SECURITY.md).

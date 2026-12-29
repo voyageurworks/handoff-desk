@@ -57,6 +57,14 @@ describe("desk over git", () => {
     expect((await desk.wait(id, { maxMs: 1000, everyMs: 10 })).answered).toBe(true);
   });
 
+  it("wait looks every 15 seconds, because each look pulls", async () => {
+    const { desk } = await setup();
+    const { id } = await desk.send({ type: "errand", title: "T", request: "r" });
+    const steps: number[] = [];
+    await desk.wait(id, { maxMs: 20_000, sleep: async ms => { steps.push(ms); }, clock: () => 0 });
+    expect(steps).toEqual([15_000, 5000]);
+  });
+
   it("delivers the note when the agent pushed something else meanwhile (rebase and retry)", async () => {
     let first = true;
     let cloneBPath = "";

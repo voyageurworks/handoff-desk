@@ -4,7 +4,7 @@ The doorbell needs an app password for the sender's mailbox. Three ways to give 
 
 1. `HANDOFF_MAIL_APP_PASSWORD` in the MCP client's config. Easy, but the password sits in a config file.
 2. `HANDOFF_ENV_FILE`: a private `NAME=value` file outside any repository, readable only by you.
-3. `HANDOFF_MAIL_PASSWORD_COMMAND`: a command that prints the password. It runs only when a doorbell is sent, with a 10 second limit, and nothing it prints is ever repeated in a message. No file in the project holds the password.
+3. `HANDOFF_MAIL_PASSWORD_COMMAND`: a command that prints the password. It runs only when a doorbell is sent, with a 10 second limit, and nothing it prints is ever repeated in a message. Its program must be on your `PATH` under a full folder path (or be written with its full path): programs in the current folder, and in a project's `node_modules/.bin`, are not used. No file in the project holds the password.
 
 Use a separate sending mailbox for the doorbell if you can, so a leaked app password never reaches your main account.
 

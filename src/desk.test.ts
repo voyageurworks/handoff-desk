@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -74,6 +74,64 @@ describe("desk", () => {
     expect(waited.answered).toBe(false);
     expect(sleeps).toBeLessThanOrEqual(2);
     expect(clock).toBeLessThanOrEqual(30_000);
+  });
+
+  it("wait looks every 2 seconds in a plain folder", async () => {
+    const { desk } = await make();
+    const { id } = await desk.send({ type: "errand", title: "T", request: "r" });
+    const steps: number[] = [];
+    await desk.wait(id, { maxMs: 5000, sleep: async ms => { steps.push(ms); }, clock: () => 0 });
+    expect(steps).toEqual([2000, 2000, 1000]);
+  });
+
+  it("wait is not fooled by a note that is being saved at that moment", async () => {
+    const saves: Array<[string, (waiting: string) => string[]]> = [
+      ["empty for an instant", w => ["", `${w.replace("status: waiting", "status: done")}\nthe whole reply\n`]],
+      ["cut off", w => [`${w.replace("status: waiting", "status: done")}\nthe wh`, `${w.replace("status: waiting", "status: done")}\nthe whole reply\n`]],
+      ["status first, reply later", w => [w.replace("status: waiting", "status: done"), `${w.replace("status: waiting", "status: done")}\nthe whole reply\n`]],
+    ];
+    for (const [name, steps] of saves) {
+      const { desk, deskDir } = await make();
+      const { id, path: relative } = await desk.send({ type: "errand", title: "T", request: "r" });
+      const file = path.join(deskDir, path.basename(relative));
+      const texts = steps(await readFile(file, "utf8"));
+      const waited = await desk.wait(id, { maxMs: 20_000, sleep: async () => { const text = texts.shift(); if (text !== undefined) await writeFile(file, text); }, clock: () => 0 });
+      expect(waited, name).toMatchObject({ answered: true, item: { status: "done", reply: "the whole reply" } });
+      // The same when the save is already under way at the very first look.
+      const rest = steps(await readFile(file, "utf8").then(text => text.replace("status: done", "status: waiting").replace(/\nthe whole reply\n$/, "")));
+      await writeFile(file, rest.shift()!);
+      const again = await desk.wait(id, { maxMs: 20_000, sleep: async () => { const text = rest.shift(); if (text !== undefined) await writeFile(file, text); }, clock: () => 0 });
+      expect(again, `${name}, first look`).toMatchObject({ answered: true, item: { status: "done", reply: "the whole reply" } });
+    }
+  });
+
+  it("wait still says so when the note is really gone", async () => {
+    const { desk, deskDir } = await make();
+    const { id, path: relative } = await desk.send({ type: "errand", title: "T", request: "r" });
+    await expect(desk.wait(id, { maxMs: 20_000, sleep: async () => { await rm(path.join(deskDir, path.basename(relative)), { force: true }); }, clock: () => 0 })).rejects.toThrow("No desk item #1.");
+  });
+
+  it("an answer keeps the note's permissions, and a read-only note is refused, not replaced", async () => {
+    const { desk, deskDir } = await make();
+    const { id, path: relative } = await desk.send({ type: "errand", title: "T", request: "r" });
+    const file = path.join(deskDir, path.basename(relative));
+    await chmod(file, 0o444);
+    const before = await readFile(file, "utf8");
+    // Root may write anything on Linux, so there is nothing to refuse.
+    if (process.getuid?.() !== 0) await expect(desk.answer(id, "ok")).rejects.toThrow(/EACCES|EPERM/);
+    if (process.getuid?.() !== 0) expect(await readFile(file, "utf8")).toBe(before);
+    await chmod(file, 0o664);
+    const { mode } = await stat(file);
+    await desk.answer(id, "ok");
+    expect((await stat(file)).mode).toBe(mode);
+  });
+
+  it("an answer leaves no temporary file behind", async () => {
+    const { desk, deskDir } = await make();
+    const { id } = await desk.send({ type: "errand", title: "T", request: "r" });
+    await desk.answer(id, "ok");
+    expect((await readdir(deskDir)).filter(name => !name.endsWith(".md"))).toEqual([]);
+    expect((await desk.read(id)).reply).toBe("ok");
   });
 
   it("read shows the older note, and says so, when two notes share a number", async () => {

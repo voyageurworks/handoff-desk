@@ -1,16 +1,20 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
-import { localIso, parseNote } from "./note.js";
+import { assertInside, readInside } from "./inside.js";
+import { answerNote, localIso, parseNote } from "./note.js";
+import { replaceNote } from "./replace.js";
 import { commitAndPush, pullRebase, type SyncHandle } from "./sync.js";
 
 /**
  * A stand-in for a real agent, for testing: answers every waiting note with a fixed line, sets status to done
- * and stamps `answered`. Notes that aren't waiting, or can't be parsed, are left untouched. Returns how many it answered.
+ * and stamps `answered`. Notes that aren't waiting, or can't be parsed, are left untouched, and so are links. Returns how many it answered.
  * With `sync` it behaves like a cloud agent: pulls first, then commits and pushes exactly the notes it answered.
  */
 export async function runStandIn(deskDir: string, options: { now?: () => Date; sync?: SyncHandle } = {}): Promise<number> {
   const now = options.now ?? (() => new Date());
+  const root = path.dirname(deskDir);
   if (options.sync) await pullRebase(options.sync.root, options.sync.identity);
+  await assertInside(root, deskDir);
   const answeredFiles: string[] = [];
   let names: string[];
   try {
@@ -21,19 +25,11 @@ export async function runStandIn(deskDir: string, options: { now?: () => Date; s
   let answered = 0;
   for (const name of names.filter(candidate => candidate.endsWith(".md")).sort()) {
     const file = path.join(deskDir, name);
-    const text = await readFile(file, "utf8");
-    const item = parseNote(text, name);
-    if (!item || item.status !== "waiting") continue;
-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
-    const lines = text.split(/\r?\n/);
-    const close = lines.findIndex((line, index) => index > 0 && line === "---");
-    for (let index = 1; index < close; index++) {
-      if (/^status:/i.test(lines[index])) lines[index] = "status: done";
-      else if (/^answered:/i.test(lines[index])) lines[index] = `answered: ${localIso(now())}`;
-    }
-    let body = lines.join(eol).replace(/\s+$/, "");
-    if (!lines.some(line => line.trim().toLowerCase() === "## reply")) body += `${eol}${eol}## Reply`;
-    await writeFile(file, `${body}${eol}${eol}Stand-in agent received: ${item.title}${eol}`, "utf8");
+    const info = await lstat(file);
+    const text = info.nlink > 1 ? null : await readInside(root, file);
+    const item = text === null ? null : parseNote(text, name);
+    if (text === null || !item || item.status !== "waiting") continue;
+    await replaceNote(root, file, answerNote(text, `Stand-in agent received: ${item.title}`, "done", localIso(now())), info);
     answeredFiles.push(file);
     answered++;
   }

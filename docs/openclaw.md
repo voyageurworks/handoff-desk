@@ -20,7 +20,7 @@ your assistant ──handoff_send──▶ Desk/ note ◀──handoff_pending /
 Shortcut: `npx -y @voyageurworks/handoff-desk setup --agent openclaw` asks two more questions and prints all of the steps below with your folder filled in.
 
 1. **Create the desk and edit the rules.** Run `npx -y @voyageurworks/handoff-desk init` and open the `handoff.md` it creates: say what the agent may do alone, must ask first, and must never do. OpenClaw reads this file through the `handoff_capabilities` tool.
-2. **Add the server to OpenClaw.** On the computer that runs the Gateway, run the command that prints your exact line (it fills in your folder, and uses `cmd /c` on Windows):
+2. **Add the server to OpenClaw.** On the computer that runs the Gateway, run the command that prints your exact line (it fills in your folder, and on Windows uses `cmd /c` and a variable that keeps Windows from running an `npx.cmd` out of the start folder):
 
    ```
    npx -y @voyageurworks/handoff-desk config --client openclaw --dir "<your desk folder>"

@@ -1,7 +1,9 @@
 import { lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { assertInside, readInside, removeInside } from "./inside.js";
 import { withLock } from "./lock.js";
 import { answerNote, findSecret, localIso, nextId, noteFileName, noteId, parseNote, renderNote, safeTitle, type AnswerStatus, type Item, type NoteType } from "./note.js";
+import { replaceNote } from "./replace.js";
 import { commitAndPush, git, pullRebase, PushFailedError, pushPending, READ_GIT_TIMEOUT_MS, type SyncHandle } from "./sync.js";
 
 /**
@@ -12,6 +14,8 @@ import { commitAndPush, git, pullRebase, PushFailedError, pushPending, READ_GIT_
 export type DeskConfig = { deskDir: string; rootDir?: string; now?: () => Date; sync?: SyncHandle; prepare?: () => Promise<void> };
 export type SendInput = { type: NoteType; title: string; request: string; replyBy?: string; from?: string };
 export const REQUEST_LIMIT = 4000;
+/** How long `wait` lets a note settle before it looks again, when an agent may be saving it at that moment. */
+const SETTLE_MS = 250;
 
 export type Desk = ReturnType<typeof createDesk>;
 type Listed = Array<Pick<Item, "id" | "type" | "title" | "status" | "created">>;
@@ -21,6 +25,8 @@ export function createDesk(config: DeskConfig) {
   const folder = path.basename(config.deskDir);
   const rootDir = config.rootDir ?? path.dirname(config.deskDir);
   const sync = config.sync;
+  /** Asked right before every read, write and delete: the agent can push a link in place of any folder, and each pull can bring one. */
+  const inside = (target: string) => assertInside(rootDir, target);
 
   // With git: one operation at a time, queued in this process and locked across processes (every Claude Code or
   // Cursor session runs its own server). Each operation first pulls, then delivers any commit an earlier failed push
@@ -53,17 +59,21 @@ export function createDesk(config: DeskConfig) {
   async function discardNote(file: string) {
     if (!sync) return;
     await git(sync.root, ["reset", "-q", "--", file]).catch(() => undefined);
-    await unlink(file).catch(() => undefined);
+    await removeInside(rootDir, file);
   }
 
-  /** Puts paths back as the last commit has them: unstaged, tracked files checked out, new files removed. */
-  async function restore(paths: string[]) {
+  /**
+   * Puts paths back as they were: unstaged, and tracked files checked out. A file git doesn't know gets its text from `before` back; it
+   * is deleted only when this same call made it (`made`), because anything else is someone's only copy.
+   */
+  async function restore(paths: string[], before: Record<string, string> = {}, made: ReadonlySet<string> = new Set()) {
     if (!sync || !paths.length) return;
     await git(sync.root, ["reset", "-q", "--", ...paths]).catch(() => undefined);
     for (const file of paths) {
       const tracked = await git(sync.root, ["ls-files", "--", file]).catch(() => "");
       if (tracked) await git(sync.root, ["checkout", "-q", "--", file]).catch(() => undefined);
-      else await unlink(file).catch(() => undefined);
+      else if (before[file] !== undefined) await lstat(file).then(info => info.isFile() ? replaceNote(rootDir, file, before[file]!, info) : undefined).catch(() => undefined);
+      else if (made.has(file)) await removeInside(rootDir, file);
     }
   }
 
@@ -96,6 +106,7 @@ export function createDesk(config: DeskConfig) {
   }
 
   async function readAll(): Promise<Item[]> {
+    await inside(config.deskDir);
     let names: string[];
     try {
       names = await readdir(config.deskDir);
@@ -105,8 +116,8 @@ export function createDesk(config: DeskConfig) {
     // Only regular files: the agent can push a link or a folder named x.md, and one odd entry must not hide the other items.
     const read = async (name: string): Promise<Item | null> => {
       try {
-        const full = path.join(config.deskDir, name);
-        return (await lstat(full)).isFile() ? parseNote(await readFile(full, "utf8"), name) : null;
+        const text = await readInside(rootDir, path.join(config.deskDir, name));
+        return text === null ? null : parseNote(text, name);
       } catch {
         return null;
       }
@@ -117,6 +128,7 @@ export function createDesk(config: DeskConfig) {
 
   /** Moves our just-pushed note to the next free number, rewrites its `id:` line, and pushes the rename. */
   async function renumber(input: SendInput, oldId: number, created: string, oldFull: string): Promise<{ id: number; path: string }> {
+    await inside(oldFull);
     const id = nextId(await readdir(config.deskDir));
     const file = noteFileName(created, id, input.title);
     const full = path.join(config.deskDir, file);
@@ -128,12 +140,18 @@ export function createDesk(config: DeskConfig) {
   }
 
   async function writeNote(input: SendInput): Promise<{ id: number; path: string }> {
+    await inside(config.deskDir);
     await mkdir(config.deskDir, { recursive: true });
     const id = nextId(await readdir(config.deskDir));
     const created = localIso(now());
     const file = noteFileName(created, id, input.title);
     const full = path.join(config.deskDir, file);
-    await writeFile(full, renderNote({ id, type: input.type, created, title: input.title, request: input.request, replyBy: input.replyBy, from: input.from }), { encoding: "utf8", flag: "wx" });
+    await inside(full);
+    await writeFile(full, renderNote({ id, type: input.type, created, title: input.title, request: input.request, replyBy: input.replyBy, from: input.from }), { encoding: "utf8", flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
+      // Half a note (a full disk) would be listed as waiting. EEXIST: the file is someone else's.
+      if (error.code !== "EEXIST") await removeInside(rootDir, full);
+      throw error;
+    });
     if (sync) {
       try {
         await commitAndPush(sync.root, [full], `Handoff: ${input.type} ${id} - ${safeTitle(input.title)}`, sync.identity);
@@ -153,7 +171,11 @@ export function createDesk(config: DeskConfig) {
     if (input.request.length > REQUEST_LIMIT) throw new Error(`A request can be at most ${REQUEST_LIMIT} characters (this one has ${input.request.length}).`);
     const secret = findSecret([input.title, input.request, input.replyBy ?? ""].join("\n"));
     if (secret) throw new Error(`Refused: this item looks like it contains ${secret}. Desk notes never hold passwords, codes or keys.`);
-    if (!sync) return withLock(config.deskDir, () => writeNote(input));
+    if (!sync) {
+      // The lock is a file in that folder too.
+      await inside(config.deskDir);
+      return withLock(config.deskDir, () => writeNote(input));
+    }
     try {
       return await serial(() => writeNote(input));
     } catch (error) {
@@ -172,21 +194,41 @@ export function createDesk(config: DeskConfig) {
     return { ...item, path: `${folder}/${item.file}`, ...(stale ? { stale } : {}), ...(warning ? { warning } : {}) };
   }, { offlineOk: true, pullMs });
 
-  /** Re-reads an item until it is no longer waiting, for at most `maxMs`. */
-  async function wait(id: number, options: { maxMs: number; everyMs: number; sleep?: (ms: number) => Promise<void>; clock?: () => number }): Promise<{ item: Item & { path: string; stale?: string; warning?: string }; answered: boolean; waitedMs: number }> {
+  /**
+   * Re-reads an item until it is no longer waiting, for at most `maxMs`. Without `everyMs`: every 2 seconds in a plain folder, where a
+   * look costs next to nothing, and every 15 in a shared repository, where each look is a git pull.
+   */
+  async function wait(id: number, options: { maxMs: number; everyMs?: number; sleep?: (ms: number) => Promise<void>; clock?: () => number }): Promise<{ item: Item & { path: string; stale?: string; warning?: string }; answered: boolean; waitedMs: number }> {
     const sleep = options.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
     const clock = options.clock ?? Date.now;
+    const everyMs = options.everyMs ?? (sync ? 15_000 : 2_000);
     const started = clock();
-    let item = await read(id);
     let slept = 0;
     // Reads can be slow (a git pull each), so the limit is wall-clock time, not the sum of the sleeps.
     const elapsed = () => Math.max(slept, clock() - started);
+    // In a plain folder an agent may be saving the note at the moment of a look: it is then empty for an instant, so look once more.
+    const look = (pullMs?: number) => read(id, pullMs).catch(async (error: unknown) => {
+      if (sync) throw error;
+      await sleep(SETTLE_MS);
+      return read(id);
+    });
+    let item = await look();
     while (item.status === "waiting" && elapsed() < options.maxMs) {
-      const step = Math.min(options.everyMs, options.maxMs - elapsed());
+      const step = Math.min(everyMs, options.maxMs - elapsed());
       await sleep(step);
       slept += step;
       // A slow remote must not push the whole call past what the client waits: later reads get only the time that is left (and a little more).
-      item = await read(id, Math.max(3_000, Math.min(READ_GIT_TIMEOUT_MS, options.maxMs - elapsed() + 5_000)));
+      item = await look(Math.max(3_000, Math.min(READ_GIT_TIMEOUT_MS, options.maxMs - elapsed() + 5_000)));
+    }
+    // For the same reason an answer counts once two looks agree. One without a reply gets longer: some agents save the status first.
+    while (!sync && item.status !== "waiting" && elapsed() < options.maxMs + 3_000) {
+      const pause = item.reply || item.status === "info" ? SETTLE_MS : everyMs;
+      await sleep(pause);
+      slept += pause;
+      const next = await look();
+      const settled = next.status === item.status && next.reply === item.reply;
+      item = next;
+      if (settled) break;
     }
     return { item, answered: item.status !== "waiting", waitedMs: elapsed() };
   }
@@ -207,8 +249,10 @@ export function createDesk(config: DeskConfig) {
       if (info.isSymbolicLink() || info.nlink > 1) throw new Error(`Refused: ${found.file} is a symbolic or hard link, not a regular note file.`);
       // A status line is passed on, not done: the contract's `info`.
       const final: string = found.type === "status" && status === "done" ? "info" : status;
-      await writeFile(full, answerNote(await readFile(full, "utf8"), reply, final as AnswerStatus, localIso(now())), "utf8");
-      return { files: [full], message: `Handoff: answered ${id} (${final})`, result: { id, answered: true, status: final, note: `Item #${id} marked ${final}.` } };
+      const before = await readInside(rootDir, full);
+      if (before === null) throw new Error(`Refused: ${found.file} is not a regular note file.`);
+      await replaceNote(rootDir, full, answerNote(before, reply, final as AnswerStatus, localIso(now())), info);
+      return { files: [full], before: { [full]: before }, message: `Handoff: answered ${id} (${final})`, result: { id, answered: true, status: final, note: `Item #${id} marked ${final}.` } };
     });
   }
 
@@ -231,8 +275,9 @@ export function createDesk(config: DeskConfig) {
     /**
      * Writes files after a pull, then commits and pushes exactly the files the task names (never anything else in the
      * clone). Nothing changed: no commit. A task that fails part-way has `touches` (or the files it named) put back as
-     * they were, so a half-written note can't block later pulls. Without git it just runs the task under the lock.
-     * `files` are absolute paths.
+     * they were, so a half-written note can't block later pulls: one that wasn't there before the call is removed. A file git doesn't know
+     * yet gets its text from `before` back, and is never deleted. Without git it just runs the task under the lock.
+     * `files`, `touches` and the keys of `before` are absolute paths.
      */
     /** Items still waiting, with the request text, for the agent that answers them (offline: this computer's copy, with a `stale` note). */
     pending: () => serial(async (stale) => {
@@ -240,18 +285,22 @@ export function createDesk(config: DeskConfig) {
       return stale ? { stale, items } : items;
     }, { offlineOk: true }),
     answer: (id: number, reply: string, status: AnswerStatus = "done") => answer(id, reply, status),
-    writeFiles: <T extends object>(task: (root: string) => Promise<{ files: string[]; message: string; result: T }>, touches: string[] = []): Promise<T & { committed: boolean }> => {
+    writeFiles: <T extends object>(task: (root: string) => Promise<{ files: string[]; message: string; result: T; before?: Record<string, string> }>, touches: string[] = []): Promise<T & { committed: boolean }> => {
       if (!sync) return withLock(rootDir, async () => ({ ...(await task(rootDir)).result, committed: false }));
       return serial(async () => {
         let files = touches;
+        let before: Record<string, string> | undefined;
+        const made = new Set<string>();
+        for (const file of touches) if (await lstat(file).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT")) made.add(file);
         try {
           const done = await task(rootDir);
           files = [...new Set([...touches, ...done.files])];
+          before = done.before;
           // Judged after staging: a rewrite that only differs in line endings (Windows checkouts) isn't a change.
           if (done.files.length) await git(sync.root, ["add", "--", ...done.files]);
           const changed = done.files.length ? await git(sync.root, ["diff", "--cached", "--name-only", "--", ...done.files]) : "";
           if (!changed) {
-            await restore(done.files);
+            await restore(done.files, before, made);
             return { ...done.result, committed: false };
           }
           try {
@@ -266,7 +315,7 @@ export function createDesk(config: DeskConfig) {
           }
           return { ...done.result, committed: true };
         } catch (error) {
-          if (!(error instanceof PushFailedError)) await restore(files);
+          if (!(error instanceof PushFailedError)) await restore(files, before, made);
           throw error;
         }
       });
