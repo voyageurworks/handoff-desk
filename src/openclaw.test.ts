@@ -178,7 +178,7 @@ describe("doctor and config for OpenClaw", () => {
   });
   it("prints the openclaw mcp add command for POSIX and Windows", () => {
     expect(configCommand(["--client", "openclaw", "--dir", "/home/dad/handoff"], "linux").out).toBe('openclaw mcp add handoff --command npx --arg -y --arg \'@voyageurworks/handoff-desk\' --connect-timeout 60 --timeout 60 --env HANDOFF_DIR="/home/dad/handoff"\n');
-    expect(configCommand(["--client", "openclaw", "--dir", "C:/Users/dad/handoff"], "win32").out).toBe('openclaw mcp add handoff --command cmd --arg /c --arg npx --arg -y --arg \'@voyageurworks/handoff-desk\' --connect-timeout 60 --timeout 60 --env HANDOFF_DIR="C:/Users/dad/handoff"\n');
+    expect(configCommand(["--client", "openclaw", "--dir", "C:/Users/dad/handoff"], "win32").out).toBe('openclaw mcp add handoff --command cmd --arg /c --arg npx --arg -y --arg \'@voyageurworks/handoff-desk\' --connect-timeout 60 --timeout 60 --env HANDOFF_DIR="C:/Users/dad/handoff" --env NoDefaultCurrentDirectoryInExePath=1\n');
   });
 });
 
