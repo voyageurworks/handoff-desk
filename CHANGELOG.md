@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.7 (2026-12-24)
+## 1.2.7 (2026-12-29)
 
 **Two security fixes. Both problems are in 1.2.6 and every earlier version, and matter when someone you don't fully trust can write to your desk (a shared repository) or to the folder you start your client in. Please update.**
 

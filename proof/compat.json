@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "tool": "mcp-proof",
-  "version": "0.1.8",
-  "generatedAt": "2026-12-24T22:31:47.663Z",
+  "version": "0.2.0",
+  "generatedAt": "2026-12-29T21:12:21.516Z",
   "system": {
     "os": "win32",
     "arch": "x64",
@@ -28,8 +28,8 @@
         "claude mcp add proofsrv -- <wrapped server>",
         "claude mcp list"
       ],
-      "startedAt": "2026-12-24T22:31:12.215Z",
-      "durationMs": 10507,
+      "startedAt": "2026-12-29T21:12:11.803Z",
+      "durationMs": 3094,
       "methods": [
         "server/discover",
         "initialize",
@@ -49,8 +49,8 @@
         "grok mcp add proofsrv -- <wrapped server>",
         "grok mcp list-tools proofsrv"
       ],
-      "startedAt": "2026-12-24T22:31:24.302Z",
-      "durationMs": 9583,
+      "startedAt": "2026-12-29T21:12:14.901Z",
+      "durationMs": 4078,
       "methods": [
         "initialize",
         "notifications/initialized",
@@ -68,8 +68,8 @@
       "commands": [
         "(built-in client) initialize, notifications/initialized, tools/list"
       ],
-      "startedAt": "2026-12-24T22:31:35.609Z",
-      "durationMs": 10106,
+      "startedAt": "2026-12-29T21:12:18.987Z",
+      "durationMs": 2517,
       "methods": [
         "initialize",
         "notifications/initialized",
