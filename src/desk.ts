@@ -37,7 +37,10 @@ export function createDesk(config: DeskConfig) {
     const locked = async () => (await config.prepare?.(), withLock(sync.gitDir, async () => {
       const stale = (error: unknown) => `Couldn't update the desk from the remote, so this is this computer's last copy and may be out of date: ${error instanceof Error ? error.message : String(error)}`;
       try {
-        await pullRebase(sync.root, sync.identity, options.offlineOk ? options.pullMs ?? READ_GIT_TIMEOUT_MS : undefined);
+        await pullRebase(sync.root, sync.identity, options.offlineOk ? options.pullMs ?? READ_GIT_TIMEOUT_MS : undefined).catch(async (error: unknown) => {
+          // A note left by an earlier failed push whose name another computer has taken since would stop every pull from here on.
+          if (!await moveClashingNote()) throw error;
+        });
       } catch (error) {
         if (!options.offlineOk) throw error;
         return task(stale(error));
@@ -140,6 +143,48 @@ export function createDesk(config: DeskConfig) {
     return items.filter((item): item is Item => item !== null).sort((a, b) => a.id - b.id);
   }
 
+  /**
+   * Two computers that send with the same day, number and title give their notes the same file name, and git can't rebase the second one
+   * onto the first. The remote's note stays; ours, which nobody has seen yet, takes the next free number inside its own commit, and then
+   * goes up. Returns null when that is not what is wrong.
+   */
+  async function moveClashingNote(): Promise<{ id: number; file: string } | null> {
+    if (!sync) return null;
+    let moved: { id: number; file: string } | null = null;
+    // Once more when yet another sender takes the new name first.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await inside(config.deskDir);
+      if (!Number(await git(sync.root, ["rev-list", "--count", "@{u}..HEAD"]).catch(() => "0"))) return moved;
+      const remote = await git(config.deskDir, ["ls-tree", "-z", "--name-only", "@{u}"]).then(text => text.split("\0"), (): string[] => []);
+      const added = await git(config.deskDir, ["show", "--format=", "--name-only", "--no-renames", "--diff-filter=A", "--relative", "-z", "HEAD"]).then(text => text.split("\0").filter(Boolean), (): string[] => []);
+      const subject = await git(sync.root, ["log", "-1", "--format=%s"]).catch(() => "");
+      const [name] = added;
+      const oldId = name ? noteId(name) : null;
+      if (!name || added.length > 1 || oldId === null || !remote.includes(name) || !/^Handoff: (errand|question|status) \d+ - /.test(subject)) return moved;
+      const id = nextId([...await readdir(config.deskDir), ...remote]);
+      const file = name.replace(/ Item \d+ - /, ` Item ${String(id).padStart(2, "0")} - `);
+      const [from, to] = [path.join(config.deskDir, name), path.join(config.deskDir, file)];
+      const text = await readInside(rootDir, from).catch(() => null) ?? `${await git(config.deskDir, ["show", `HEAD:./${name}`])}\n`;
+      await writeFile(to, text.replace(/^id: \d+(\r?)$/m, `id: ${id}$1`), { encoding: "utf8", flag: "wx" });
+      const who = sync.identity ? ["-c", `user.name=${sync.identity.name}`, "-c", `user.email=${sync.identity.email}`] : [];
+      try {
+        await git(sync.root, ["add", "--", to]);
+        await git(sync.root, ["rm", "-q", "--cached", "--", from]);
+        await removeInside(rootDir, from);
+        await git(sync.root, [...who, "commit", "--quiet", "--amend", "-m", `${subject.replace(/^(Handoff: \w+ )\d+/, `$1${id}`).replace(/ \(renumbered from .*\)$/, "")} (renumbered from ${oldId}: that number was taken)`, "--", from, to]);
+      } catch (error) {
+        await writeFile(from, text, { encoding: "utf8", flag: "wx" }).catch(() => undefined);
+        await git(sync.root, ["reset", "-q", "--", from, to]).catch(() => undefined);
+        await removeInside(rootDir, to);
+        throw error;
+      }
+      moved = { id, file };
+      const pulled = await pullRebase(sync.root, sync.identity).then(() => true, () => false);
+      if (pulled) return moved;
+    }
+    return moved;
+  }
+
   /** Moves our just-pushed note to the next free number, rewrites its `id:` line, and pushes the rename. */
   async function renumber(input: SendInput, oldId: number, created: string, oldFull: string): Promise<{ id: number; path: string }> {
     await inside(oldFull);
@@ -166,19 +211,25 @@ export function createDesk(config: DeskConfig) {
       if (error.code !== "EEXIST") await removeInside(rootDir, full);
       throw error;
     });
+    let sent = { id, file };
     if (sync) {
       try {
         await commitAndPush(sync.root, [full], `Handoff: ${input.type} ${id} - ${safeTitle(input.title)}`, sync.identity);
       } catch (error) {
-        if (!(error instanceof PushFailedError)) await discardNote(full);
-        throw error;
+        if (!(error instanceof PushFailedError)) {
+          await discardNote(full);
+          throw error;
+        }
+        const moved = await moveClashingNote().catch(() => null);
+        if (!moved || await pushPending(sync.root).then(() => false, () => true)) throw error;
+        sent = moved;
       }
       // Another sender (a second tool, or an agent) may have filed the same number between our pull and our push. Whoever
       // pushes second takes the next free number; our note had not reached the remote yet, so no one has seen the old one.
-      const taken = (await readdir(config.deskDir)).some(name => name !== file && noteId(name) === id);
-      if (taken) return renumber(input, id, created, full);
+      const taken = (await readdir(config.deskDir)).some(name => name !== sent.file && noteId(name) === sent.id);
+      if (taken) return renumber(input, sent.id, created, path.join(config.deskDir, sent.file));
     }
-    return { id, path: `${folder}/${file}` };
+    return { id: sent.id, path: `${folder}/${sent.file}` };
   }
 
   async function send(input: SendInput): Promise<{ id: number; path: string }> {

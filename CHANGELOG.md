@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **A failed commit no longer loses what you wrote in a note.** With a shared desk, an edit you had not committed yet was thrown away when the commit of an answer or an inbox reply failed in the same note. The note now gets exactly the text it had before the call, and anything you save while the commit runs stays. When the agent changed the same note at the same moment, your edit goes to `git stash` and the error says so. A file git does not know is never replaced by one the agent pushed.
+- **Two computers that send a note with the same day, number and title no longer get stuck.** Both notes had the same file name, so the second computer could not pull or send any more. Its note now takes the next free number and goes up. A desk that is already stuck this way repairs itself at the next call.
+- **Windows: the retry list for Telegram and Slack is saved even when another program has the file open for a moment.** Before, the rename failed with `EPERM` and the change was lost. It is now tried again for less than a second.
 
 ## 1.2.7 (2026-12-29)
 

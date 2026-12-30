@@ -117,6 +117,46 @@ describe("desk over git", () => {
     expect((await desk.list() as Array<{ id: number }>).map(item => item.id)).toEqual([1, 2]);
   });
 
+  // Same day, number and title: both computers pick the same file name, which git can't rebase.
+  const sameNote = (dir: string, title: string, request: string) => {
+    const created = localIso(fixed);
+    mkdirSync(path.join(dir, "Desk"), { recursive: true });
+    writeFileSync(path.join(dir, "Desk", noteFileName(created, 1, title)), renderNote({ id: 1, type: "errand", created, title, request }));
+    sh(dir, ["add", "-A"]);
+    sh(dir, ["commit", "-q", "-m", "other sender: item 1"]);
+    sh(dir, ["push", "-q"]);
+  };
+
+  it("takes the next number when another computer pushed a note with the same day, number and title first", async () => {
+    let other: (() => void) | undefined;
+    const { desk, bare, cloneA, cloneB } = await setup({ now: () => { other?.(); other = undefined; return fixed; } });
+    await writeFile(path.join(cloneA, "README.md"), "my unsaved thought\n");
+    other = () => sameNote(cloneB, "Book dentist", "theirs");
+    const sent = await desk.send({ type: "errand", title: "Book dentist", request: "ours" });
+    expect(sent).toEqual({ id: 2, path: "Desk/2026-01-15 Item 02 - Book dentist.md" });
+    expect(sh(bare, ["show", "main:Desk/2026-01-15 Item 01 - Book dentist.md"])).toContain("theirs");
+    const ours = sh(bare, ["show", "main:Desk/2026-01-15 Item 02 - Book dentist.md"]);
+    expect(ours).toContain("id: 2");
+    expect(ours).toContain("ours");
+    expect((await desk.list() as Array<{ id: number }>).map(item => item.id)).toEqual([1, 2]);
+    expect(await readFile(path.join(cloneA, "README.md"), "utf8")).toBe("my unsaved thought\n");
+  });
+
+  it("a note that could not be pushed is delivered under the next number when its name was taken meanwhile, and the desk is not stuck", async () => {
+    let drop: (() => void) | undefined;
+    const { desk, bare, cloneA, cloneB } = await setup({ now: () => { drop?.(); drop = undefined; return fixed; } });
+    drop = () => sh(cloneA, ["remote", "set-url", "origin", `${bare}-gone`]);
+    await expect(desk.send({ type: "errand", title: "Book dentist", request: "ours" })).rejects.toThrow(/committed in the desk's clone/);
+    sameNote(cloneB, "Book dentist", "theirs");
+    sh(cloneA, ["remote", "set-url", "origin", bare]);
+    const listed = await desk.list();
+    expect(Array.isArray(listed)).toBe(true);
+    expect((listed as Array<{ id: number }>).map(item => item.id)).toEqual([1, 2]);
+    expect((await desk.read(2)).request).toBe("ours");
+    expect((await desk.send({ type: "errand", title: "Next", request: "r" })).id).toBe(3);
+    expect(remoteLog(bare).filter(line => line.includes("Book dentist"))).toHaveLength(1);
+  });
+
   it("refuses to write when the remote is unreachable at the start, and writes nothing", async () => {
     const { desk, bare, cloneA } = await setup();
     sh(cloneA, ["remote", "set-url", "origin", `${bare}-gone`]);
