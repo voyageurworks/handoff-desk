@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`setup` warns when the notes would be pushed.** A desk for an agent on the same computer, made inside a repository with a remote, syncs by itself, and that push takes your other unpushed commits along. Setup now says so and how to turn it off.
+- **The Claude Code step says that it covers one project**, and that `--scope user` covers all of them.
 - **The first note into a new desk is no longer refused with "is a link that leads nowhere".** It happened now and then when the folder around the desk did not exist yet either.
 
 ## 1.2.8 (2026-12-30)
