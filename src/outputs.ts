@@ -26,12 +26,13 @@ const item = z.looseObject({
   file: z.string().describe("The note's file name in the desk folder."),
   path: z.string().describe("The note's path inside the desk."),
   stale,
-  warning: z.string().optional().describe("Present when two notes share this number: which one is shown."),
+  warning: z.string().optional().describe("Present when two notes share this number (which one is shown), or when your note got another number."),
 });
 
 export const deliveredOutput = z.looseObject({
   id: z.number().int().describe("The new item's number; pass it to handoff_read or handoff_wait."),
   path: z.string().describe("The note's path inside the desk."),
+  warning: z.string().optional().describe("Set when the desk folder did not exist and was created for this note (HANDOFF_DIR may be mistyped), or when the user's own unsaved edits clashed with a pull and are in git stash: tell the user."),
   notified: z.array(z.string()).describe("The doorbells that rang: email, telegram, slack, openclaw. Empty means nobody has been told yet."),
   ring: doorbell.extend({
     to: z.string().describe("Who the email doorbell is addressed to."),

@@ -6,7 +6,7 @@ Until a row below says PASS for an agent, the README must not say "works with" t
 
 ## Setup (once)
 
-- [ ] A private repository exists and is cloned; `handoff-desk init <clone>` was run; `handoff.md` is edited, committed and pushed.
+- [ ] A private repository exists and is cloned; `npx -y @voyageurworks/handoff-desk init <clone>` was run; `handoff.md` is edited, committed and pushed.
 - [ ] The agent has read and write access to that repository.
 - [ ] The agent was told the rules in `docs/cloud-agents.md` (for an email-triggered agent, also the subject format and the sender check).
 - [ ] The MCP client has `HANDOFF_DIR=<clone>` and `HANDOFF_SYNC=git`, plus the doorbell settings if the agent is triggered by email.

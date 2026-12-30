@@ -9,10 +9,12 @@ your computer (handoff-desk)  --push-->  private repo  <--pull/push--  cloud age
 
 ## Setup
 
+`npx -y @voyageurworks/handoff-desk setup --agent cloud` prints these steps with your folder and client filled in.
+
 1. Create a **private** repository (for example on GitHub) and clone it on your computer. Notes are pushed to its remote, so a public repository would publish your tasks.
-2. Run `handoff-desk init <path to the clone>` and edit `handoff.md`. Commit and push it.
-3. In your MCP client, set `HANDOFF_DIR` to the clone. With the default `HANDOFF_SYNC=auto`, syncing turns on by itself when that folder is a git work tree with an upstream branch. Use `HANDOFF_SYNC=git` to make a missing repository an error instead of a silent local-only desk.
-4. Give the agent read and write access to the same repository, and tell it the rules below.
+2. Run `npx -y @voyageurworks/handoff-desk init <path to the clone>` and edit `handoff.md`. Commit `handoff.md` and `.gitignore` and push them (in a new, empty repository: `git push -u origin HEAD`). Until something is pushed, the branch has no upstream and nothing syncs.
+3. In your MCP client, set `HANDOFF_DIR` to the clone. With the default `HANDOFF_SYNC=auto`, syncing turns on by itself when that folder is a git work tree with an upstream branch. Set `HANDOFF_SYNC=git` too, as `setup` does: a desk that cannot sync is then an error instead of a folder that only your computer sees.
+4. Give the agent read and write access to the same repository, and tell it the rules below ([templates/agent-skill/SKILL.md](../templates/agent-skill/SKILL.md) is a ready-made file to paste).
 
 Optional: set `HANDOFF_REMOTE` to a repository URL and the server clones it into `HANDOFF_DIR` the first time a desk tool is used (useful in a cloud session).
 

@@ -80,19 +80,27 @@ You need [Node.js](https://nodejs.org) 22 or newer (this includes npm) and git. 
 npx -y @voyageurworks/handoff-desk init ~/handoff-demo
 ```
 
+If Windows PowerShell answers that `npx.ps1` cannot be loaded because running scripts is disabled, type `npx.cmd` instead of `npx` here and in every step below (and `claude.cmd` instead of `claude` if that is refused too).
+
 **2. Add the server to Claude Code** (other clients: [docs/clients.md](docs/clients.md)). On macOS and Linux:
 
 ```sh
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -- npx -y @voyageurworks/handoff-desk
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" -- npx -y @voyageurworks/handoff-desk
 ```
 
 On **Windows PowerShell**, run `npx` through `cmd /c` and write the double dash in quotes (PowerShell 5.1 drops a bare `--`, and `claude` then reports `missing required argument 'commandOrUrl'`). The second `-e` keeps Windows from running an `npx.cmd` that lies in the folder you start Claude Code in:
 
 ```powershell
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
 ```
 
-**3. Start the stand-in agent** in a second terminal and leave it running. It answers every waiting item with a fixed line. In macOS or Linux shells:
+In **Git Bash** on Windows, use this line instead. Git Bash turns `/c` into `C:/`, which registers a server that cannot start; the variable in front stops that:
+
+```sh
+MSYS_NO_PATHCONV=1 claude mcp add handoff -e HANDOFF_DIR="~/handoff-demo" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
+```
+
+**3. Start the stand-in agent** in a second terminal and leave it running. It answers every waiting item with a fixed line. In macOS or Linux shells, and in Git Bash:
 
 ```sh
 HANDOFF_DIR="$HOME/handoff-demo" npx -y @voyageurworks/handoff-desk stand-in
@@ -101,13 +109,16 @@ HANDOFF_DIR="$HOME/handoff-demo" npx -y @voyageurworks/handoff-desk stand-in
 In Windows PowerShell:
 
 ```powershell
-$env:HANDOFF_DIR = "$HOME/handoff-demo"
-npx -y @voyageurworks/handoff-desk stand-in
+$env:HANDOFF_DIR = "$HOME/handoff-demo"; npx -y @voyageurworks/handoff-desk stand-in
 ```
 
-**4. Try it.** Start a new Claude Code session (servers load at startup) and say: **"Hand this to my agent as a question using the handoff-demo tools: reply with pong."** Claude calls `handoff_send`, then `handoff_wait`, and shows the stand-in's reply: `Stand-in agent received: ...`. It is always that line, not "pong", and seeing it means the round trip works. Open `~/handoff-demo/Desk/` to see the note flip from `status: waiting` to `status: done`.
+**4. Try it.** Start a new Claude Code session (servers load at startup) and say: **"Hand this to my agent as a question using the handoff tools: reply with pong."** Claude calls `handoff_send`, then `handoff_wait`, and shows the stand-in's reply: `Stand-in agent received: ...`. It is always that line, not "pong", and seeing it means the round trip works. Open `~/handoff-demo/Desk/` to see the note flip from `status: waiting` to `status: done`.
 
-**5. Clean up.** Stop the stand-in (Ctrl+C) and run `claude mcp remove handoff-demo`. Delete `~/handoff-demo` if you like.
+**5. Clean up.** Stop the stand-in (Ctrl+C), delete `~/handoff-demo` if you like, and remove the server:
+
+```sh
+claude mcp remove handoff
+```
 
 `init` prints these commands again with your real folder filled in, and `npx -y @voyageurworks/handoff-desk --help` lists every command. Something not working? Run `npx -y @voyageurworks/handoff-desk doctor`, then see [docs/troubleshooting.md](docs/troubleshooting.md).
 
@@ -138,13 +149,13 @@ node dist/main.js init ~/handoff-demo
 **3. Add the server to Claude Code** (other clients: [docs/clients.md](docs/clients.md)). Use the absolute path to `dist/main.js` (on Windows with forward slashes, for example `C:/Users/you/handoff-desk/dist/main.js`):
 
 ```sh
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -- node /absolute/path/to/handoff-desk/dist/main.js
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" -- node /absolute/path/to/handoff-desk/dist/main.js
 ```
 
 In **Windows PowerShell 5.1**, write the double dash in quotes. PowerShell drops a bare `--`, and `claude` then reports `missing required argument 'commandOrUrl'`:
 
 ```powershell
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" '--' node C:/absolute/path/to/handoff-desk/dist/main.js
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" '--' node C:/absolute/path/to/handoff-desk/dist/main.js
 ```
 
 **4. Start the stand-in agent** in a second terminal and leave it running. It answers every waiting item with a fixed line. In macOS or Linux shells:
@@ -189,9 +200,9 @@ Any client that can run a stdio MCP server works. You give it a command, its arg
 | VS Code (Copilot agent mode) | `.vscode/mcp.json`, see [docs/clients.md](docs/clients.md#vs-code-github-copilot) |
 | Codex (CLI and IDE) | `codex mcp add` or `config.toml`, see [docs/clients.md](docs/clients.md#codex) |
 | Claude Desktop | `claude_desktop_config.json`, see [docs/clients.md](docs/clients.md#claude-desktop) |
-| Gemini CLI, Grok Build, OpenCode, Kilo Code, Amp, Continue, Goose, Junie CLI, Windsurf, LM Studio, Cline, Roo Code, Amazon Q | `handoff-desk config --client <name>` or `install`, see [docs/clients.md](docs/clients.md#every-other-client) |
+| Gemini CLI, Grok Build, OpenCode, Kilo Code, Amp, Continue, Goose, Junie CLI, Windsurf, LM Studio, Cline, Roo Code, Amazon Q | `npx -y @voyageurworks/handoff-desk config --client <name>` or `install`, see [docs/clients.md](docs/clients.md#every-other-client) |
 
-Fastest: `npx -y @voyageurworks/handoff-desk install --client cursor` shows what it would add to Cursor's settings (add `--write` to do it; Gemini CLI, LM Studio and Amp work the same way). `npx -y @voyageurworks/handoff-desk doctor` checks your setup and says what to fix.
+Fastest: `npx -y @voyageurworks/handoff-desk install --client cursor --dir <desk folder>` shows what it would add to Cursor's settings (add `--write` to do it; Gemini CLI, LM Studio and Amp work the same way). Without `--dir` it takes the desk in `HANDOFF_DIR`, or `~/handoff`, and it names the folder it used. `npx -y @voyageurworks/handoff-desk doctor` checks your setup and says what to fix.
 
 **Not supported yet:** Kiro, Warp, the JetBrains IDEs (the Junie CLI above was run) and Zed. `config --client` still prints a block for each from the client's own documentation, but none has been run, so expect to adjust it ([docs/clients.md](docs/clients.md#not-supported-yet)).
 
@@ -215,7 +226,7 @@ Whichever you pick, give the agent the rules in your `handoff.md` and tell it to
 | The whole loop in Claude Code 2.1.358 | The quick start was followed on 2026-12-24 with the published 1.2.6 on Windows 11: in a chat with only this server, "Hand this to my agent as a question: reply with pong" wrote the note, the bundled stand-in answered it, and Claude read the answer back in the same turn (14 seconds in all) |
 | Operating systems and shells | Tests run on Linux and Windows on every change. macOS (Intel and Apple silicon) runs in `macOS jobs` on every pull request. The required `macOS` check waits for that run on Linux: a job that ran and failed blocks the merge, and a job that never got a runner is named in a warning without turning that check red. The quick start runs under bash and zsh on Linux and macOS, and in Windows PowerShell 5.1 by hand |
 | Cursor, VS Code (Copilot), Claude Desktop, Codex | The config examples in [docs/clients.md](docs/clients.md) are launched by a test and complete an MCP handshake. The editors themselves are not run in CI |
-| Codex, Gemini CLI, Goose, Grok Build, Junie CLI, OpenCode, Kilo Code (CLI), Continue (CLI) | Started the server from the config `handoff-desk config` prints and showed it connected or completed the handshake, on Windows 11 (versions in [docs/clients.md](docs/clients.md#every-other-client)). Not re-run in CI, and not run on macOS or Linux |
+| Codex, Gemini CLI, Goose, Grok Build, Junie CLI, OpenCode, Kilo Code (CLI), Continue (CLI) | Started the server from the config `npx -y @voyageurworks/handoff-desk config` prints and showed it connected or completed the handshake, on Windows 11 (versions in [docs/clients.md](docs/clients.md#every-other-client)). Not re-run in CI, and not run on macOS or Linux |
 | Telegram and Slack doorbells | The built program was run against a local stand-in for both services: the exact requests, 429, 500, a dropped connection and nothing listening. Not yet against live accounts |
 | One real cloud agent, over git and email | Five rounds passed on 2026-10-26. A re-run the next day without the email doorbell was only partly answered, because that agent checks the desk on a schedule; with the doorbell on it is expected to react sooner but that has not been re-tested |
 | Any other agent that can read markdown files in a folder or repository | Expected to work, not tested. [docs/live-acceptance.md](docs/live-acceptance.md) is the checklist for trying yours |
@@ -275,12 +286,12 @@ Besides the email, handoff-desk can post a short message to Telegram and/or Slac
 - `handoff_send` returns `notified`: the list of doorbells that actually rang (`email`, `telegram`, `slack`), and a `chat` object with the reason for any that did not. If `notified` is empty nobody has been told yet.
 - Each service gets 10 seconds, all doorbells ring at the same time, and a failure never loses the note. There is no proxy support yet.
 - **Nothing is silently lost.** A chat doorbell that fails for a reason that can pass (no network, a timeout, 429, a 5xx) is remembered as a pointer to the note (never its text) in a small list kept on this computer, outside the desk and git. It is re-sent when the server starts and on the next send, after 1, 5 and 30 minutes, 2 and 6 hours, at most 5 times or 3 days, marked `Re-sent`, and dropped if the note was answered meanwhile. `handoff_send` then returns `resent`. A wrong token, chat or webhook (401, 403, 404) is not retried. Email already keeps its own pending copy.
-- `handoff-desk doctor --ping` sends one test message to each configured channel and shows why one was refused.
+- `npx -y @voyageurworks/handoff-desk doctor --ping` sends one test message to each configured channel and shows why one was refused.
 - Tested: the built program against a local stand-in for both services (the exact requests, 429, 500, a dropped connection, nothing listening, no secret in any output). **Also tested live (2026-11-03, version 1.2.1, a test bot and a test Slack workspace, private chat and channel):** a real `handoff_send` rang Telegram and Slack on Windows 11 and on Linux (Ubuntu 26.04, Node 24), and `doctor --ping` sent to both; Telegram also rang on macOS 15 (Intel, a GitHub runner). A wrong token (Telegram 401), a dead webhook (Slack 404) and a webhook on another host were reported as not sent, as designed. **Not tested live:** Slack on macOS, Apple-silicon macOS, group chats and channels, 429 and the retry list against the real services. Try it with your own bot or webhook and report anything odd.
 
 ## Generate a client config
 
-`handoff-desk config --client <name>` prints the settings block for an MCP client, with the right key for that client (VS Code, Zed, Codex, Grok Build, OpenCode, Kilo Code, Amp, Continue and Goose differ from the rest) and, on Windows, `cmd /c` for `npx` plus a variable that keeps Windows from running an `npx.cmd` out of the folder the client was started in. `handoff-desk config --list` shows all 23 clients and how sure we are of each: **verified** means that exact output was run against the real client and it started the server (Claude Code, Codex, Gemini CLI, Goose, Grok Build, the Junie CLI, OpenCode, the Kilo CLI and the Continue CLI, all on Windows 11), **read** means the client's own command read it back correctly without starting it (Amp), **documented** means it follows the client's own documentation but was not run here. The line after the config says exactly what was run, and whether that was before 1.2.7 added the Windows variable (it was run again with it for Claude Code and Grok Build).
+`npx -y @voyageurworks/handoff-desk config --client <name>` prints the settings block for an MCP client, with the right key for that client (VS Code, Zed, Codex, Grok Build, OpenCode, Kilo Code, Amp, Continue and Goose differ from the rest) and, on Windows, `cmd /c` for `npx` plus a variable that keeps Windows from running an `npx.cmd` out of the folder the client was started in. `npx -y @voyageurworks/handoff-desk config --list` shows all 23 clients and how sure we are of each: **verified** means that exact output was run against the real client and it started the server (Claude Code, Codex, Gemini CLI, Goose, Grok Build, the Junie CLI, OpenCode, the Kilo CLI and the Continue CLI, all on Windows 11), **read** means the client's own command read it back correctly without starting it (Amp), **documented** means it follows the client's own documentation but was not run here. The line after the config says exactly what was run, and whether that was before 1.2.7 added the Windows variable (it was run again with it for Claude Code and Grok Build).
 
 ```sh
 npx -y @voyageurworks/handoff-desk config --client cursor --dir ~/handoff > mcp.json
@@ -290,7 +301,7 @@ The config goes to standard output and where to put it goes to standard error, s
 
 ## Try it without a real agent
 
-The [quick start](#quick-start-5-minutes-no-real-agent-needed) uses the stand-in. To rehearse the cloud path, clone your private desk repository a second time, set `HANDOFF_DIR` to that second clone and run `node dist/main.js stand-in --git`. It reaches the desk only through the git remote, like a cloud agent would. `stand-in --once` answers what is waiting and exits.
+The [quick start](#quick-start-5-minutes-no-real-agent-needed) uses the stand-in. To rehearse the cloud path, clone your private desk repository a second time, set `HANDOFF_DIR` to that second clone and run `npx -y @voyageurworks/handoff-desk stand-in --git`. It reaches the desk only through the git remote, like a cloud agent would. `stand-in --once` answers what is waiting and exits.
 
 ## Safety
 

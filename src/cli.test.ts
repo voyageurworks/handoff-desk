@@ -22,7 +22,7 @@ describe("the command line a first-time user types", () => {
     for (const flag of ["--help", "-h", "help"]) {
       const result = spawnSync(process.execPath, [entry, flag], { encoding: "utf8" });
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain("Usage: handoff-desk");
+      expect(result.stdout).toContain("Usage: npx -y @voyageurworks/handoff-desk");
       expect(result.stdout).toContain("init");
     }
     expect(spawnSync(process.execPath, [entry, "nonsense"], { encoding: "utf8" }).status).toBe(2);

@@ -12,7 +12,7 @@ const clients = readFileSync(path.join(ROOT, "docs", "clients.md"), "utf8");
 const blocks = (lang: string) =>
   [...clients.matchAll(new RegExp("```" + lang + "\\n([\\s\\S]*?)```", "g"))].map(match => match[1]!);
 
-const ENTRY_PLACEHOLDER = "/absolute/path/to/handoff-desk/dist/main.js";
+const PUBLISHED = ["-y", "@voyageurworks/handoff-desk"];
 const DESK_PLACEHOLDER = "/absolute/path/to/your/desk";
 const TOOLS = ["handoff_answer", "handoff_capabilities", "handoff_inbox", "handoff_inbox_reply", "handoff_list", "handoff_pending", "handoff_read", "handoff_send", "handoff_status", "handoff_wait"];
 
@@ -34,8 +34,8 @@ async function launchAndList(launch: Launch): Promise<string[]> {
   }
 }
 
-const withRealPaths = (text: string, entry: string, desk: string) =>
-  text.split(ENTRY_PLACEHOLDER).join(entry.replaceAll("\\", "/")).split(DESK_PLACEHOLDER).join(desk.replaceAll("\\", "/"));
+const withRealPaths = (text: string, desk: string) =>
+  text.split(DESK_PLACEHOLDER).join(desk.replaceAll("\\", "/"));
 
 function fromJson(text: string): Launch {
   const config = JSON.parse(text) as Record<string, any>;
@@ -60,13 +60,15 @@ describe("every client config in docs/clients.md starts a working server", () =>
     const tomlBlocks = blocks("toml");
     expect(tomlBlocks.filter(text => !/^command = /m.test(text)).join("\n")).toContain('[mcp_servers.handoff.tools.handoff_send]\napproval_mode = "approve"');
     const launches = [...blocks("json"), ...tomlBlocks.filter(text => /^command = /m.test(text))].map(text => {
-      const real = withRealPaths(text, entry, desk);
+      const real = withRealPaths(text, desk);
       return text.includes("[mcp_servers") ? fromToml(real) : fromJson(real);
     });
     expect(launches.length).toBeGreaterThanOrEqual(4);
     for (const launch of launches) {
-      expect(launch.command).toBe("node");
-      expect(await launchAndList(launch)).toEqual(TOOLS);
+      expect(launch.command).toBe("npx");
+      expect(launch.args).toEqual(PUBLISHED);
+      // npx would download the published version; the built program stands in for it.
+      expect(await launchAndList({ ...launch, command: "node", args: [entry] })).toEqual(TOOLS);
     }
     await expect(stat(path.join(desk, "Desk"))).resolves.toBeTruthy();
   }, 180_000);

@@ -43,6 +43,16 @@ export function expandHome(p: string): string {
   return p;
 }
 
+/**
+ * A desk folder as a person typed it, as the full path that goes into a client's settings: a client starts the server in whatever folder
+ * it is in, so a relative one would be another desk for every project. One meant for another system can't be looked up here and stays.
+ */
+export function deskPath(typed: string, windows: boolean = process.platform === "win32"): string {
+  if (windows !== (process.platform === "win32")) return typed;
+  const dir = expandHome(typed);
+  return path.isAbsolute(dir) ? dir : path.resolve(dir);
+}
+
 /** Settings from the file named by HANDOFF_ENV_FILE, so a mail password need not sit in the MCP client's own config. Real environment values win. */
 function withEnvFile(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   if (!env.HANDOFF_ENV_FILE) return env;
@@ -78,6 +88,7 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): HandoffConf
   // A typo here used to fall back to 465 without a word, and the mail then failed for a reason nobody could see.
   const warnings: string[] = [];
   if (env.HANDOFF_SMTP_PORT && !(Number.isInteger(port) && port! >= 1 && port! <= 65535)) warnings.push("HANDOFF_SMTP_PORT ignored; it must be a whole number from 1 to 65535 (using 465).");
+  if (!path.isAbsolute(dir)) warnings.push(`HANDOFF_DIR is a relative path (${dir}), so every folder the server is started in gets its own desk; write the full path.`);
   const mode = (env.HANDOFF_SYNC || "auto").toLowerCase();
   return {
     dir,

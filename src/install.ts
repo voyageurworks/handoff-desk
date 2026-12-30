@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { CLIENTS, type ClientOptions } from "./clientConfig.js";
+import { CLIENTS, PACKAGE, type ClientOptions } from "./clientConfig.js";
 
 /**
  * `handoff-desk install --client <name>`: adds the handoff server to a client's own settings file.
@@ -40,14 +40,14 @@ const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, "").replace(/\
 export async function installClient(id: string, options: InstallOptions): Promise<InstallResult> {
   const client = CLIENTS.find(candidate => candidate.id === id);
   if (!client) return refuse(`Unknown client "${id}". handoff-desk can edit the settings of: ${INSTALLABLE.join(", ")}.`);
-  if (!client.install) return refuse(`handoff-desk does not edit ${client.name}'s settings itself (${client.where.split(". ")[0].replace(/\.$/, "")}).\nRun: handoff-desk config --client ${id}\nand put the result where ${client.name} reads it. It can edit the settings of: ${INSTALLABLE.join(", ")}.`);
+  if (!client.install) return refuse(`handoff-desk does not edit ${client.name}'s settings itself (${client.where.split(". ")[0].replace(/\.$/, "")}).\nRun: npx -y ${PACKAGE} config --client ${id}\nand put the result where ${client.name} reads it. It can edit the settings of: ${INSTALLABLE.join(", ")}.`);
 
   const { file, key } = client.install;
   const target = path.join(options.home, ...file);
   const entry = (JSON.parse(client.render(options)) as Record<string, { handoff: Record<string, unknown> }>)[key].handoff;
 
   const info = await lstat(target).catch(() => null);
-  if (info?.isSymbolicLink()) return refuse(`${target} is a symbolic link; it was not changed. Edit the file it points to yourself, or run: handoff-desk config --client ${id}`);
+  if (info?.isSymbolicLink()) return refuse(`${target} is a symbolic link; it was not changed. Edit the file it points to yourself, or run: npx -y ${PACKAGE} config --client ${id}`);
   if (info && !info.isFile()) return refuse(`${target} is not a file (it is a folder or something else); nothing was changed.`);
 
   const raw = info ? await readFile(target, "utf8") : "";
@@ -59,7 +59,7 @@ export async function installClient(id: string, options: InstallOptions): Promis
       if (!isObject(parsed)) return refuse(`${target} does not hold a JSON object at the top, so nothing was changed.`);
       root = parsed;
     } catch {
-      return refuse(`${target} is not plain JSON (comments or a trailing comma?), so nothing was changed. Run: handoff-desk config --client ${id}  and add the entry by hand.`);
+      return refuse(`${target} is not plain JSON (comments or a trailing comma?), so nothing was changed. Run: npx -y ${PACKAGE} config --client ${id}  and add the entry by hand.`);
     }
   }
   if (root[key] !== undefined && !isObject(root[key])) return refuse(`"${key}" in ${target} is not an object, so nothing was changed.`);
@@ -73,7 +73,7 @@ export async function installClient(id: string, options: InstallOptions): Promis
     if (same(existing, entry)) return { code: 0, message: `${client.name}: handoff is already set up in ${target}; nothing to do.` };
     if (!options.force) {
       const differs = ["command", "args", "env"].filter(part => !same(existing[part], entry[part]));
-      return refuse(`${client.name}: ${target} already has a "handoff" entry that differs from what this version writes (${differs.join(", ")}). Nothing was changed.\nRun again with --force to update the command and arguments; every other setting in that entry, including the values in its env, is kept.`);
+      return refuse(`${client.name}: ${target} already has a "handoff" entry that differs from what this version writes (${differs.join(", ")}). Nothing was changed.\nRun again with --force to update the command, the arguments and the desk folder (HANDOFF_DIR becomes ${options.dir}); every other setting in that entry is kept.`);
     }
     next = { ...existing, ...entry, env: { ...(isObject(existing.env) ? existing.env : {}), ...(entry.env as Record<string, unknown>) } };
   }
@@ -132,11 +132,11 @@ export async function clientEnv(id: string, home: string): Promise<{ env: Record
   if (!client?.install) return { reason: `doctor can read the settings of: ${INSTALLABLE.join(", ")}. For ${client?.name ?? id}, run it with the settings in your environment instead (they are not in this terminal unless you set them).` };
   const target = path.join(home, ...client.install.file);
   const text = await readFile(target, "utf8").catch(() => null);
-  if (text === null) return { reason: `${target} does not exist, so ${client.name} has no handoff entry yet (handoff-desk install --client ${id}).` };
+  if (text === null) return { reason: `${target} does not exist, so ${client.name} has no handoff entry yet (npx -y ${PACKAGE} install --client ${id}).` };
   try {
     const servers = (JSON.parse(text.replace(/^\uFEFF/, "")) as Record<string, unknown>)[client.install.key];
     const entry = isObject(servers) ? servers.handoff : undefined;
-    if (!isObject(entry)) return { reason: `${target} has no handoff entry (handoff-desk install --client ${id}).` };
+    if (!isObject(entry)) return { reason: `${target} has no handoff entry (npx -y ${PACKAGE} install --client ${id}).` };
     const env = isObject(entry.env) ? Object.fromEntries(Object.entries(entry.env).filter((pair): pair is [string, string] => typeof pair[1] === "string")) : {};
     return { env };
   } catch {

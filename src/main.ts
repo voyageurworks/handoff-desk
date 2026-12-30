@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { stat } from "node:fs/promises";
 import os from "node:os";
-import { configCommand } from "./clientConfig.js";
-import { expandHome, loadConfig, syncEnv } from "./config.js";
+import { configCommand, PACKAGE } from "./clientConfig.js";
+import { deskPath, loadConfig, syncEnv } from "./config.js";
 import { formatDoctor, runDoctor } from "./doctor.js";
 import { initDesk, nextSteps } from "./init.js";
 import { INSTALLABLE, installClient } from "./install.js";
@@ -12,7 +13,7 @@ import { setupCommand, terminalAsk } from "./setup.js";
 import { runStandIn } from "./standin.js";
 import { detectSync, ensureClone, git, type SyncHandle } from "./sync.js";
 
-const USAGE = "Usage: handoff-desk [--help | --version | setup | init [dir] | stand-in [--once] [--git] | config --client <name> | config --list | install --client <name> | doctor]\n  (no argument)  start the MCP server on stdio\n  setup          guided setup: asks who sends and who answers, creates the desk, prints every step (--prompt: a block to paste into an AI assistant)\n  init [dir]     create the desk folder and a handoff.md to edit (default: HANDOFF_DIR or ~/handoff)\n  stand-in       a stand-in agent that answers waiting items, for testing\n  config         print the settings block for an MCP client (--list shows the clients)\n  install        add the server to a client's own settings file (dry run unless --write)\n  doctor         check the setup and say what to fix (--client <name> reads that client's settings; --ping sends a test message to Telegram and Slack)";
+const USAGE = "Usage: npx -y @voyageurworks/handoff-desk [--help | --version | setup | init [dir] | stand-in [--once] [--git] | config --client <name> | config --list | install --client <name> | doctor]\n  (no argument)  start the MCP server on stdio\n  setup          guided setup: asks who sends and who answers, creates the desk, prints every step (--prompt: a block to paste into an AI assistant)\n  init [dir]     create the desk folder and a handoff.md to edit (default: HANDOFF_DIR or ~/handoff)\n  stand-in       a stand-in agent that answers waiting items, for testing\n  config         print the settings block for an MCP client (--list shows the clients)\n  install        add the server to a client's own settings file (dry run unless --write)\n  doctor         check the setup and say what to fix (--client <name> reads that client's settings; --ping sends a test message to Telegram and Slack)";
 
 guardPrograms();
 const [command, ...rest] = process.argv.slice(2);
@@ -34,14 +35,20 @@ async function resolveSync(): Promise<SyncHandle | null> {
 if (command === "--help" || command === "-h" || command === "help") {
   console.log(`${USAGE}
 
-First time? Run: handoff-desk setup   (it asks a few questions and prints every step)
+First time? Run: npx -y ${PACKAGE} setup   (it asks a few questions and prints every step)
 Docs: https://github.com/voyageurworks/handoff-desk#readme`);
 } else if (command === "--version" || command === "-v" || command === "version") {
   console.log(packageVersion);
 } else if (command === undefined) {
   await buildServer(config, resolveSync).connect(new StdioServerTransport());
 } else if (command === "init") {
-  const dir = rest[0] ? expandHome(rest[0]) : config.dir;
+  // Never a folder: `init --help` used to make a desk called --help.
+  if (rest.some(argument => argument.startsWith("-"))) {
+    const help = rest.includes("--help") || rest.includes("-h");
+    (help ? console.log : console.error)(`Usage: npx -y ${PACKAGE} init [desk folder]\n  Creates the desk folder and a handoff.md to edit (default: HANDOFF_DIR or ~/handoff). Running it again keeps what is there.`);
+    process.exit(help ? 0 : 2);
+  }
+  const dir = deskPath(rest[0] ?? config.dir);
   const { created, kept } = await initDesk(dir, { inboxDir: config.inboxDir }).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
@@ -61,6 +68,12 @@ Docs: https://github.com/voyageurworks/handoff-desk#readme`);
 } else if (command === "stand-in") {
   const deskDir = config.desk.deskDir;
   let sync: SyncHandle | undefined;
+  // A clone without notes has no Desk folder yet, so with --git only the clone itself has to be there.
+  const needed = rest.includes("--git") ? config.dir : deskDir;
+  if (!await stat(needed).then(info => info.isDirectory(), () => false)) {
+    console.error(`That desk does not exist: ${needed}\nCheck HANDOFF_DIR for a typing mistake, or create the desk: npx -y ${PACKAGE} init "${deskPath(config.dir)}"`);
+    process.exit(1);
+  }
   if (rest.includes("--git")) {
     // Acts like a cloud agent: reaches the desk only through its git remote. The identity is the desk's, or a neutral default.
     try {
@@ -83,7 +96,7 @@ Docs: https://github.com/voyageurworks/handoff-desk#readme`);
   }
 } else if (command === "config") {
   // Prints a ready-made settings block for an MCP client: the config on stdout (so it can be redirected), where it goes on stderr.
-  const result = configCommand(rest);
+  const result = configCommand(rest, process.platform, config.dir);
   if (result.out) process.stdout.write(result.out);
   if (result.err) console.error(result.err);
   process.exitCode = result.code;
@@ -92,11 +105,13 @@ Docs: https://github.com/voyageurworks/handoff-desk#readme`);
   const value = (flag: string) => { const at = rest.indexOf(flag); return at >= 0 ? rest[at + 1] : undefined; };
   const id = value("--client");
   if (!id) {
-    console.error(`Usage: handoff-desk install --client <name> [--dir <desk folder>] [--write] [--force]\n  Clients it can edit: ${INSTALLABLE.join(", ")}. Add --write to change the file; without it nothing is changed.`);
+    console.error(`Usage: npx -y ${PACKAGE} install --client <name> [--dir <desk folder>] [--write] [--force]\n  Clients it can edit: ${INSTALLABLE.join(", ")}. Add --write to change the file; without it nothing is changed.`);
     process.exit(2);
   }
-  const result = await installClient(id, { home: os.homedir(), dir: value("--dir") ?? "~/handoff", windows: rest.includes("--windows") || process.platform === "win32", write: rest.includes("--write"), force: rest.includes("--force") });
-  (result.code === 0 ? console.log : console.error)(result.message);
+  const windows = rest.includes("--windows") || process.platform === "win32";
+  const dir = deskPath(value("--dir") ?? config.dir, windows);
+  const result = await installClient(id, { home: os.homedir(), dir, windows, write: rest.includes("--write"), force: rest.includes("--force") });
+  (result.code === 0 ? console.log : console.error)(`Desk folder: ${dir}\n${result.message}`);
   process.exitCode = result.code;
 } else if (command === "doctor") {
   const at = rest.indexOf("--client");

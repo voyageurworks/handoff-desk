@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { withLock } from "./lock.js";
@@ -49,11 +49,29 @@ async function read(dir: string): Promise<OutboxEntry[]> {
   }
 }
 
+/** Waits between the tries of `swapIn`, in milliseconds. */
+const SWAP_WAITS_MS = [20, 50, 100, 200, 400];
+
+/** Puts the finished file in place of the old one. Windows refuses that while another program (a virus scanner, a backup) has the old one open, usually for a moment. */
+async function swapIn(temporary: string, target: string): Promise<void> {
+  for (const wait of [...SWAP_WAITS_MS, null]) {
+    try {
+      return await rename(temporary, target);
+    } catch (error) {
+      if (wait === null || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        await unlink(temporary).catch(() => undefined);
+        throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+  }
+}
+
 async function write(dir: string, entries: OutboxEntry[]): Promise<void> {
   const target = path.join(dir, FILE);
   const temporary = `${target}.${process.pid}.tmp`;
   await writeFile(temporary, `${JSON.stringify(entries, null, 2)}\n`, "utf8");
-  await rename(temporary, target);
+  await swapIn(temporary, target);
 }
 
 /** How many items are waiting to be re-sent (read only). */
@@ -151,7 +169,7 @@ export async function recordRung(dir: string, id: number, channels: string[]): P
       const target = path.join(dir, RUNG_FILE);
       const temporary = `${target}.${process.pid}.tmp`;
       await writeFile(temporary, `${JSON.stringify(record)}\n`, "utf8");
-      await rename(temporary, target);
+      await swapIn(temporary, target);
     });
   } catch {
     // A full disk or a stuck lock must never break a send.

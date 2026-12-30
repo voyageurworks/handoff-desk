@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.8 (2026-12-30)
+
+- **A failed commit no longer loses what you wrote in a note.** With a shared desk, an edit you had not committed yet was thrown away when the commit of an answer or an inbox reply failed in the same note. The note now gets exactly the text it had before the call, and anything you save while the commit runs stays. When the agent changed the same note at the same moment, your edit goes to `git stash` and the error says so. A file git does not know is never replaced by one the agent pushed. An answer that a commit hook changed and then refused goes out when the agent answers again.
+- **Two computers that send a note with the same day, number and title no longer get stuck.** Both notes had the same file name, so the second computer could not pull or send any more. Its note now takes the next free number and goes up. `handoff_wait` goes on with the new number, and `handoff_read` says so. A desk that is already stuck this way repairs itself at the next call, unless something else was committed there after that note.
+- **Windows: the retry list for Telegram and Slack is saved even when another program has the file open for a moment.** Before, the rename failed with `EPERM` and the change was lost. It is now tried again for less than a second.
+- **Windows: the printed commands say which shell they are for.** In Git Bash the PowerShell line registered a server that could not start, because Git Bash turns `/c` into `C:/`. `init`, `setup`, the note of `config` and the README now give one line for PowerShell and one for Git Bash, also for `doctor`. The quick start and the troubleshooting page say to type `npx.cmd` when PowerShell refuses `npx.ps1`.
+- **`init` and the README quick start give the same commands.** Both now call the server `handoff`, start the stand-in and clean up at the end.
+- **`config` and `install` use the desk you made.** Without `--dir` they now take `HANDOFF_DIR` (then `~/handoff`), and they print the folder they used. Before, they ignored `HANDOFF_DIR` and could point the client at another, empty desk.
+- **`setup --agent cloud` gives all the steps.** It now starts with cloning the private repository (and makes no folder that `git clone` would then refuse), creates the desk in the clone, commits and pushes it, and gives the agent its rules. The client settings and the `doctor` line it prints set `HANDOFF_SYNC=git`, so a desk that does not sync is an error. Before, `doctor` reported 0 problems while nothing reached the agent.
+- **Every command and link works without a clone.** The documents and the printed text use `npx -y @voyageurworks/handoff-desk ...` and full GitHub links instead of `node dist/main.js`, a bare `handoff-desk` and paths like `docs/openclaw.md`.
+- **A relative desk folder is written as a full path** by `init`, `setup`, `config` and `install`; as it was, each project got its own empty desk. `setup --dir ~/desk` also works where the shell does not expand `~`. `doctor` warns about a relative `HANDOFF_DIR`.
+- **A mistyped desk folder is noticed.** The stand-in stops and says that the desk does not exist. `handoff_send` still creates a missing desk, and now adds a `warning` when it did.
+- `init --help` prints the usage; it made a desk called `--help`. So does any other argument that starts with a dash.
+- `install` now says that `--force` also changes `HANDOFF_DIR`. It always did, so name your desk with `--dir` when you use it.
+
 ## 1.2.7 (2026-12-29)
 
 **Two security fixes. Both problems are in 1.2.6 and every earlier version, and matter when someone you don't fully trust can write to your desk (a shared repository) or to the folder you start your client in. Please update.**

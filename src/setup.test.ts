@@ -73,7 +73,7 @@ describe("the setup command", () => {
     await expect(stat(dir)).rejects.toThrow();
   });
   it("prints usage for --help and the paste-in prompt for --prompt, without touching disk", async () => {
-    expect((await setupCommand(["--help"], { defaultDir: "/x" })).out).toMatch(/Usage: handoff-desk setup/);
+    expect((await setupCommand(["--help"], { defaultDir: "/x" })).out).toMatch(/Usage: npx -y @voyageurworks\/handoff-desk setup/);
     expect((await setupCommand(["--prompt"], { defaultDir: "/x" })).out).toBe(SETUP_PROMPT);
   });
 });
