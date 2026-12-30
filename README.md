@@ -202,7 +202,7 @@ Any client that can run a stdio MCP server works. You give it a command, its arg
 | Claude Desktop | `claude_desktop_config.json`, see [docs/clients.md](docs/clients.md#claude-desktop) |
 | Gemini CLI, Grok Build, OpenCode, Kilo Code, Amp, Continue, Goose, Junie CLI, Windsurf, LM Studio, Cline, Roo Code, Amazon Q | `handoff-desk config --client <name>` or `install`, see [docs/clients.md](docs/clients.md#every-other-client) |
 
-Fastest: `npx -y @voyageurworks/handoff-desk install --client cursor` shows what it would add to Cursor's settings (add `--write` to do it; Gemini CLI, LM Studio and Amp work the same way). `npx -y @voyageurworks/handoff-desk doctor` checks your setup and says what to fix.
+Fastest: `npx -y @voyageurworks/handoff-desk install --client cursor --dir <desk folder>` shows what it would add to Cursor's settings (add `--write` to do it; Gemini CLI, LM Studio and Amp work the same way). Without `--dir` it takes the desk in `HANDOFF_DIR`, or `~/handoff`, and it names the folder it used. `npx -y @voyageurworks/handoff-desk doctor` checks your setup and says what to fix.
 
 **Not supported yet:** Kiro, Warp, the JetBrains IDEs (the Junie CLI above was run) and Zed. `config --client` still prints a block for each from the client's own documentation, but none has been run, so expect to adjust it ([docs/clients.md](docs/clients.md#not-supported-yet)).
 

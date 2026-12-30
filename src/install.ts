@@ -73,7 +73,7 @@ export async function installClient(id: string, options: InstallOptions): Promis
     if (same(existing, entry)) return { code: 0, message: `${client.name}: handoff is already set up in ${target}; nothing to do.` };
     if (!options.force) {
       const differs = ["command", "args", "env"].filter(part => !same(existing[part], entry[part]));
-      return refuse(`${client.name}: ${target} already has a "handoff" entry that differs from what this version writes (${differs.join(", ")}). Nothing was changed.\nRun again with --force to update the command and arguments; every other setting in that entry, including the values in its env, is kept.`);
+      return refuse(`${client.name}: ${target} already has a "handoff" entry that differs from what this version writes (${differs.join(", ")}). Nothing was changed.\nRun again with --force to update the command, the arguments and the desk folder (HANDOFF_DIR becomes ${options.dir}); every other setting in that entry is kept.`);
     }
     next = { ...existing, ...entry, env: { ...(isObject(existing.env) ? existing.env : {}), ...(entry.env as Record<string, unknown>) } };
   }

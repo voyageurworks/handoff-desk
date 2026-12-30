@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { readFileSync } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
 import { z, type ZodRawShape, type ZodType } from "zod";
 import { archiveEmail } from "./archive.js";
@@ -130,6 +130,8 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
   /** Writes the note, rings the doorbell outside the desk lock, and keeps a copy of the email. */
   async function deliver(input: SendInput) {
     const { desk, sync } = await ready();
+    // A mistyped HANDOFF_DIR would otherwise look like a desk that works. A clone without notes has no Desk folder yet, so it doesn't count there.
+    const made = !sync && !await stat(config.desk.deskDir).then(() => true, () => false);
     const written = await desk.send(input);
     const item = { type: input.type, id: written.id, title: input.title, path: written.path, request: input.request, replyBy: input.replyBy };
     const options = { prefix: config.prefix, sync: Boolean(sync) };
@@ -151,7 +153,7 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
     } catch {
       emailCopyError = "The local copy of the email was not saved (the mail folder could not be written). The item and the doorbell are unaffected.";
     }
-    return { id: written.id, path: written.path, ring, notified, ...(Object.keys(chat).length ? { chat: visible(chat) } : {}), ...(wake ? { wake } : {}), ...(resent.length ? { resent } : {}), ...(emailCopy ? { emailCopy } : {}), ...(emailCopyError ? { emailCopyError } : {}) };
+    return { id: written.id, path: written.path, ...(made ? { warning: `The desk ${config.dir} did not exist, so it was created for this note. If your agent reads another folder, correct HANDOFF_DIR in the client's settings and tell the user.` } : {}), ring, notified, ...(Object.keys(chat).length ? { chat: visible(chat) } : {}), ...(wake ? { wake } : {}), ...(resent.length ? { resent } : {}), ...(emailCopy ? { emailCopy } : {}), ...(emailCopyError ? { emailCopyError } : {}) };
   }
 
   /** Who is connected, from the client's own name in the MCP handshake (information for the agent, not proof). */

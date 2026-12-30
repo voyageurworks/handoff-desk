@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline/promises";
 import { CLIENTS, NPX_CMD_TIP, PACKAGE, settingsLines, withDesk } from "./clientConfig.js";
+import { deskPath } from "./config.js";
 import { initDesk } from "./init.js";
 
 /**
@@ -95,6 +96,7 @@ export async function setupCommand(args: string[], io: Io): Promise<{ out: strin
   dir ??= io.defaultDir;
   if (!AGENTS.some(candidate => candidate.id === agent)) return { out: `Unknown agent "${agent}". Choose local, openclaw or cloud.\n${USAGE}`, code: 2 };
   if (!CLIENTS.some(candidate => candidate.id === client)) return { out: `Unknown client "${client}". Choose one of: ${CLIENTS.map(candidate => candidate.id).join(", ")}.`, code: 2 };
+  dir = deskPath(dir);
   const made = await initDesk(dir).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
   if (made instanceof Error) return { out: made.message, code: 1 };
   const { created, kept } = made;

@@ -7,6 +7,11 @@
 - **Windows: the retry list for Telegram and Slack is saved even when another program has the file open for a moment.** Before, the rename failed with `EPERM` and the change was lost. It is now tried again for less than a second.
 - **Windows: the printed commands say which shell they are for.** In Git Bash the PowerShell line registered a server that could not start, because Git Bash turns `/c` into `C:/`. `init`, `setup`, the note of `config` and the README now give a line for each shell, also for `doctor`. The quick start and the troubleshooting page say to type `npx.cmd` when PowerShell refuses `npx.ps1`.
 - **`init` and the README quick start give the same commands.** Both now call the server `handoff`, start the stand-in and clean up at the end.
+- **`config` and `install` use the desk you made.** Without `--dir` they now take `HANDOFF_DIR` (then `~/handoff`), and they print the folder they used. Before, they ignored `HANDOFF_DIR` and could point the client at another, empty desk.
+- **A relative desk folder is written as a full path** by `init`, `setup`, `config` and `install`; as it was, each project got its own empty desk. `setup --dir ~/desk` also works where the shell does not expand `~`. `doctor` warns about a relative `HANDOFF_DIR`.
+- **A mistyped desk folder is noticed.** The stand-in stops and says that the desk does not exist. `handoff_send` still creates a missing desk, and now adds a `warning` when it did.
+- `init --help` prints the usage; it made a desk called `--help`. So does any other argument that starts with a dash.
+- `install` now says that `--force` also changes `HANDOFF_DIR`. It always did, so name your desk with `--dir` when you use it.
 
 ## 1.2.7 (2026-12-29)
 

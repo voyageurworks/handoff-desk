@@ -1,11 +1,19 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { configCommand } from "./clientConfig.js";
+import { loadConfig } from "./config.js";
+import { runDoctor } from "./doctor.js";
 import { nextSteps } from "./init.js";
+import { installClient } from "./install.js";
+import { buildServer } from "./server.js";
 import { SETUP_PROMPT, setupSteps } from "./setup.js";
+import { ensureBuilt } from "./testBuild.js";
 
 /** What a first-time user types, reads and copies, on every system and shell. */
 const root = path.resolve(import.meta.dirname, "..");
@@ -64,5 +72,102 @@ describe("the README quick start and init", () => {
     for (const line of wanted) expect(readme, line).toContain(line);
     expect(readme.join("\n")).toMatch(/npx\.cmd/);
     expect(readme.join("\n")).not.toMatch(/mcp (add|remove) handoff-demo/);
+  });
+});
+
+/** Runs the built program as a newcomer would: from some folder, with a throwaway home. */
+async function program(args: string[], options: { cwd?: string; env?: Record<string, string> } = {}) {
+  const home = await temp("home");
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("HANDOFF_"))) as Record<string, string>;
+  const result = spawnSync(process.execPath, [await ensureBuilt(), ...args], { cwd: options.cwd ?? home, encoding: "utf8", timeout: 60_000, env: { ...clean, HOME: home, USERPROFILE: home, ...options.env } });
+  return { ...result, home };
+}
+const deskIn = (json: string) => (JSON.parse(json) as { mcpServers: { handoff: { env: { HANDOFF_DIR: string } } } }).mcpServers.handoff.env.HANDOFF_DIR;
+
+describe("config and install write the desk the person just made", () => {
+  it("HANDOFF_DIR is the default, --dir wins, and the folder is named", async () => {
+    const desk = path.join(await temp("mine"), "my desk");
+    const config = await program(["config", "--client", "cursor"], { env: { HANDOFF_DIR: desk } });
+    expect(deskIn(config.stdout)).toBe(desk);
+    expect(config.stderr).toContain(`Desk folder: ${desk}`);
+    const install = await program(["install", "--client", "cursor", "--write"], { env: { HANDOFF_DIR: desk } });
+    expect(install.stdout).toContain(`Desk folder: ${desk}`);
+    expect(deskIn(await readFile(path.join(install.home, ".cursor", "mcp.json"), "utf8"))).toBe(desk);
+    const other = path.join(desk, "other");
+    expect(deskIn((await program(["config", "--client", "cursor", "--dir", other], { env: { HANDOFF_DIR: desk } })).stdout)).toBe(other);
+    const plain = await program(["config", "--client", "cursor"]);
+    expect(deskIn(plain.stdout)).toBe(path.join(plain.home, "handoff"));
+  }, 180_000);
+});
+
+describe("a relative desk folder", () => {
+  it("is written as a full path by init, setup, config and install", async () => {
+    const cwd = await temp("project");
+    const full = path.join(cwd, "desk");
+    const shown = full.replaceAll("\\", "/");
+    expect((await program(["init", "desk"], { cwd })).stdout).toContain(`HANDOFF_DIR="${shown}"`);
+    expect((await program(["setup", "--client", "claude-code", "--dir", "desk"], { cwd })).stdout).toContain(`HANDOFF_DIR="${shown}"`);
+    expect(deskIn((await program(["config", "--client", "cursor", "--dir", "desk"], { cwd })).stdout)).toBe(full);
+    const install = await program(["install", "--client", "cursor", "--dir", "desk", "--write"], { cwd });
+    expect(deskIn(await readFile(path.join(install.home, ".cursor", "mcp.json"), "utf8"))).toBe(full);
+  }, 180_000);
+  it("setup takes ~ for the home folder, also when the shell left it as it is", async () => {
+    const result = await program(["setup", "--dir", "~/desk"]);
+    expect(existsSync(path.join(result.home, "desk", "Desk"))).toBe(true);
+    expect(existsSync(path.join(result.home, "~"))).toBe(false);
+  }, 180_000);
+  it("a folder for a Windows computer, asked for on another system, is left as it was typed", () => {
+    const other = process.platform === "win32" ? "linux" : "win32";
+    const dir = process.platform === "win32" ? "/data/desk" : "C:\\data\\desk";
+    expect(deskIn(configCommand(["--client", "cursor", "--dir", dir], other).out!)).toBe(dir);
+  });
+  it("doctor warns about it", async () => {
+    const env = { HANDOFF_DIR: "some/desk", HANDOFF_SYNC: "off", HANDOFF_STATE_DIR: await temp("state") };
+    expect((await runDoctor({ env })).checks).toContainEqual({ name: "Setting", status: "warn", detail: expect.stringMatching(/HANDOFF_DIR is a relative path.*full path/) as string });
+    expect((await runDoctor({ env: { ...env, HANDOFF_DIR: "~/handoff-not-there" } })).checks.filter(check => check.name === "Setting")).toEqual([]);
+  });
+});
+
+describe("init with an option instead of a folder", () => {
+  it.each([["--help", 0], ["-h", 0], ["--force", 2]] as Array<[string, number]>)("%s prints the usage and creates nothing", async (flag, code) => {
+    const result = await program(["init", flag]);
+    expect(result.status).toBe(code);
+    expect(code ? result.stderr : result.stdout).toMatch(/Usage: .*init/);
+    expect(existsSync(path.join(result.home, flag))).toBe(false);
+  }, 180_000);
+});
+
+describe("install over an entry that differs", () => {
+  it("says that --force changes the desk folder too", async () => {
+    const home = await temp("home");
+    await mkdir(path.join(home, ".cursor"));
+    await writeFile(path.join(home, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { handoff: { command: "npx", args: ["-y", PACKAGE], env: { HANDOFF_DIR: "/old" } } } }));
+    const result = await installClient("cursor", { home, dir: "/new", windows: false, write: true, force: false });
+    expect(result.message).toMatch(/--force to update the command, the arguments and the desk folder \(HANDOFF_DIR becomes \/new\)/);
+    expect(result.message).not.toMatch(/including the values in its env, is kept/);
+  });
+});
+
+describe("a mistyped desk folder", () => {
+  it("the stand-in stops and says so", async () => {
+    const missing = path.join(await temp("typo"), "hanndoff");
+    const result = await program(["stand-in", "--once"], { env: { HANDOFF_DIR: missing } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/does not exist.*init/s);
+    expect(result.stdout).toBe("");
+    expect(existsSync(missing)).toBe(false);
+  }, 180_000);
+  it("handoff_send still creates it, and warns that it did, once", async () => {
+    const missing = path.join(await temp("typo"), "hanndoff");
+    const server = buildServer(loadConfig({ HANDOFF_DIR: missing, HANDOFF_STATE_DIR: await temp("state") }), null);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "newcomer-test", version: "1.0.0" });
+    await client.connect(clientSide);
+    const send = async () => (await client.callTool({ name: "handoff_send", arguments: { type: "question", title: "T", request: "r" } })).structuredContent as { id: number; warning?: string };
+    const first = await send();
+    expect(first).toMatchObject({ id: 1, warning: expect.stringContaining(missing) as string });
+    expect(first.warning).toMatch(/did not exist.*HANDOFF_DIR/);
+    expect((await send()).warning).toBeUndefined();
   });
 });

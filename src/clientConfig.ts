@@ -9,6 +9,8 @@
  * what was run (client version, system, command).
  * See docs/projects/handoff-mcp/agent-platform-research.md in the maintainers' notes for sources and dates.
  */
+import { deskPath } from "./config.js";
+
 export const PACKAGE = "@voyageurworks/handoff-desk";
 
 export type ClientOptions = { dir: string; windows: boolean };
@@ -180,7 +182,7 @@ export function renderClientConfig(id: string, options: ClientOptions): string |
 const USAGE = "Usage: handoff-desk config --client <name> [--dir <desk folder>] [--windows]\n       handoff-desk config --list";
 
 /** The `config` command, pure so it can be tested: what to print on stdout, what on stderr, and the exit code. */
-export function configCommand(args: string[], platform: string = process.platform): { out?: string; err?: string; code: number } {
+export function configCommand(args: string[], platform: string = process.platform, defaultDir = "~/handoff"): { out?: string; err?: string; code: number } {
   if (args.includes("--list")) {
     const width = Math.max(...CLIENTS.map(client => client.id.length));
     return { out: `${CLIENTS.map(client => `${client.id.padEnd(width)}  ${client.name}  [${client.evidence}]`).join("\n")}\n`, code: 0 };
@@ -190,8 +192,9 @@ export function configCommand(args: string[], platform: string = process.platfor
   if (!id) return { err: USAGE, code: 2 };
   const client = CLIENTS.find(candidate => candidate.id === id);
   if (!client) return { err: `Unknown client "${id}". Choose one of: ${CLIENTS.map(candidate => candidate.id).join(", ")}.`, code: 1 };
-  const options = { dir: value("--dir") ?? "~/handoff", windows: args.includes("--windows") || platform === "win32" };
+  const windows = args.includes("--windows") || platform === "win32";
+  const options = { dir: deskPath(value("--dir") ?? defaultDir, windows), windows };
   const checked = client.checked ? `\nChecked: ${client.checked}${options.windows && !client.checkedWithGuard ? ` That was before the ${GUARD} line was added.` : ""}` : "";
   const shells = options.windows && TYPED.includes(client.id) ? `\nThe line above is for PowerShell. In Git Bash use this one:\n  ${gitBashLine(client, options)}` : "";
-  return { out: client.render(options), err: `${client.name} [${client.evidence}]: ${client.where}${checked}${shells}\nThe first start downloads the package; if the client reports a timeout, run \`npx -y ${PACKAGE} config --list\` once and restart the client.`, code: 0 };
+  return { out: client.render(options), err: `Desk folder: ${options.dir}\n${client.name} [${client.evidence}]: ${client.where}${checked}${shells}\nThe first start downloads the package; if the client reports a timeout, run \`npx -y ${PACKAGE} config --list\` once and restart the client.`, code: 0 };
 }

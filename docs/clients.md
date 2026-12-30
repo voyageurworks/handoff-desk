@@ -21,7 +21,7 @@ No clone needed: these use the published package. On Windows put `cmd /c` in fro
 | Client | Command |
 | --- | --- |
 | Claude Code | `claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" -- npx -y @voyageurworks/handoff-desk` |
-| Cursor | `npx -y @voyageurworks/handoff-desk install --client cursor --write` (leave out `--write` to see what it would add) |
+| Cursor | `npx -y @voyageurworks/handoff-desk install --client cursor --dir "<desk folder>" --write` (leave out `--write` to see what it would add) |
 | Codex | `codex mcp add handoff --env HANDOFF_DIR="$HOME/handoff" -- npx -y @voyageurworks/handoff-desk`, then approve `handoff_send` when Codex asks, or pre-approve it ([Codex](#codex)) |
 
 All three then do the same thing. Ask the assistant: "Hand this to my agent as a question: reply with pong." A note appears in the desk's `Desk/` folder with `from: claude-code`, `from: cursor` or `from: codex`; your agent answers it, and the assistant reads the reply with `handoff_read` or `handoff_wait`. [Check that it works](#check-that-it-works) shows the whole round trip with the bundled stand-in agent.
@@ -123,13 +123,15 @@ The quickest way for any client is to let handoff-desk print (or write) the sett
 
 ```sh
 npx -y @voyageurworks/handoff-desk config --list                 # every client and how sure we are of it
-npx -y @voyageurworks/handoff-desk config --client opencode      # prints the block; the file to put it in goes to stderr
-npx -y @voyageurworks/handoff-desk install --client gemini-cli   # dry run; add --write to edit the file (see below)
+npx -y @voyageurworks/handoff-desk config --client opencode --dir "<desk folder>"      # prints the block; the file to put it in goes to stderr
+npx -y @voyageurworks/handoff-desk install --client gemini-cli --dir "<desk folder>"   # dry run; add --write to edit the file (see below)
 ```
+
+Without `--dir` both take the desk in `HANDOFF_DIR`, or `~/handoff` when that is not set. They name the folder they used, and a relative one is written as a full path.
 
 Each client has its own shape; the generator knows them (VS Code `servers`, OpenCode and Kilo Code `mcp` with the command as one array, Amp `amp.mcpServers`, Codex and Grok Build TOML, Continue and Goose YAML) and on Windows puts `cmd /c` before `npx` and sets `NoDefaultCurrentDirectoryInExePath` next to `HANDOFF_DIR`. The last column says what was actually run, never more; 1.2.7 added that variable, and only Claude Code (2.1.358) and Grok Build (2.0.25) were run again with it.
 
-Set up on Windows with an older version? Run `config` or `install --client <name> --write --force` again to add the variable; your other settings stay.
+Set up on Windows with an older version? Run `config --client <name> --dir "<desk folder>"` or `install --client <name> --dir "<desk folder>" --write --force` again to add the variable. Name your desk folder: `--force` writes it into `HANDOFF_DIR`. Your other settings stay.
 
 | Client | Where it goes | `install` can write it | Evidence |
 | --- | --- | --- | --- |
@@ -170,7 +172,7 @@ These four are outside the supported set for now. The generator still prints a b
 - **Dry run by default.** It prints the file it would change and only the handoff entry, never the rest of the file. `--write` makes the change.
 - It adds one entry and leaves the rest of the file as it was (other servers, other settings, the indentation and the line endings), makes a timestamped backup first (never over an earlier one), and writes through a temporary file. On macOS and Linux the file and its backup keep the file's permissions.
 - It refuses what it cannot read exactly: comments or a trailing comma (so JSONC files), a link, a folder where the file should be. It stops if the file changes while it works.
-- A `handoff` entry that is already there and differs is left alone unless you pass `--force`; then the command and arguments are updated and everything else in the entry, including secrets already in its `env`, is kept.
+- A `handoff` entry that is already there and differs is left alone unless you pass `--force`; then the command, the arguments and `HANDOFF_DIR` are updated and everything else in the entry, including secrets already in its `env`, is kept.
 - It can edit Cursor, Gemini CLI, LM Studio, Amp and Kiro (Kiro is not supported yet, see above). For every other client it tells you to use `config`.
 
 ### Check your setup
