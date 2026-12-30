@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The first note into a new desk is no longer refused with "is a link that leads nowhere".** It happened now and then when the folder around the desk did not exist yet either.
+
 ## 1.2.8 (2026-12-30)
 
 - **A failed commit no longer loses what you wrote in a note.** With a shared desk, an edit you had not committed yet was thrown away when the commit of an answer or an inbox reply failed in the same note. The note now gets exactly the text it had before the call, and anything you save while the commit runs stays. When the agent changed the same note at the same moment, your edit goes to `git stash` and the error says so. A file git does not know is never replaced by one the agent pushed. An answer that a commit hook changed and then refused goes out when the agent answers again.

@@ -4,13 +4,16 @@ import path from "node:path";
 const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 
 /** Where `target` really is. For something that does not exist yet: where it would be made, judged by the nearest folder that does exist. */
-async function whereabouts(target: string): Promise<string> {
+async function whereabouts(target: string, again = 5): Promise<string> {
   try {
     return await realpath(target);
   } catch (error) {
     if (!missing(error)) throw error;
+    const there = await lstat(target).catch(() => null);
     // It is there and still has no real path: a link to something that does not exist, which a write would create.
-    if (await lstat(target).then(() => true, () => false)) throw new Error(`Refused: ${path.basename(target)} is a link that leads nowhere.`);
+    if (there?.isSymbolicLink() || (there && !again)) throw new Error(`Refused: ${path.basename(target)} is a link that leads nowhere.`);
+    // Made between the two looks (the first call into a new desk makes folders while it checks others): look again.
+    if (there) return whereabouts(target, again - 1);
     const parent = path.dirname(target);
     if (parent === target) throw error;
     return path.join(await whereabouts(parent), path.basename(target));
