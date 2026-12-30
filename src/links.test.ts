@@ -308,6 +308,50 @@ describe("the clean-up after a failed commit deletes only what the same call mad
     expect(await readFile(path.join(cloneA, folder, file), "utf8")).toBe(text);
   });
 
+  // A person has the file open in an editor, saved something and has not committed it: that text exists nowhere else.
+  it.each([
+    ["an inbox note", "Inbox", "idea.md", "# Idea\n\ntext\n", "handoff_inbox_reply", { file: "idea.md", reply: "hello" }],
+    ["a desk item", "Desk", ITEM, waiting, "handoff_answer", { id: 1, reply: "hello" }],
+  ] as Array<[string, string, string, string, string, Record<string, unknown>]>)("%s that git knows keeps what a person wrote in it since", async (_name, folder, file, text, tool, args) => {
+    const { cloneA, call } = await refusingCommits();
+    const full = path.join(cloneA, folder, file);
+    await mkdir(path.join(cloneA, folder));
+    await writeFile(full, text);
+    sh(cloneA, ["add", "-A"]);
+    sh(cloneA, ["commit", "-q", "--no-verify", "-m", "a note"]);
+    sh(cloneA, ["push", "-q"]);
+    const edited = text.replace("text", "text and my unsaved thought").replace("not for the desk", "my unsaved thought");
+    await writeFile(full, edited);
+    expect((await call(tool, args)).failed).toBe(true);
+    expect(await readFile(full, "utf8")).toBe(edited);
+  });
+
+  it("what a person writes while the commit is being refused stays too", async () => {
+    const { cloneA, sync } = await refusingCommits();
+    const desk = createDesk({ deskDir: path.join(cloneA, "Desk"), rootDir: cloneA, sync });
+    const file = path.join(cloneA, "README.md");
+    const before = await readFile(file, "utf8");
+    // The hook stands for a slow commit during which the person saves the file again.
+    await writeFile(path.join(cloneA, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho 'saved just now' > README.md\nexit 1\n");
+    await expect(desk.writeFiles(async () => {
+      await writeFile(file, `${before}our line\n`);
+      return { files: [file], before: { [file]: before }, message: "Handoff: x", result: {} };
+    })).rejects.toThrow();
+    expect(await readFile(file, "utf8")).toBe("saved just now\n");
+  });
+
+  it("writeFiles: a file named in `touches` gets a person's text back when the task fails half-way", async () => {
+    const { cloneA, sync } = await refusingCommits();
+    const desk = createDesk({ deskDir: path.join(cloneA, "Desk"), rootDir: cloneA, sync });
+    const file = path.join(cloneA, "README.md");
+    await writeFile(file, "my unsaved thought\n");
+    await expect(desk.writeFiles(async () => {
+      await writeFile(file, "half");
+      throw new Error("stopped half-way");
+    }, [file])).rejects.toThrow("stopped half-way");
+    expect(await readFile(file, "utf8")).toBe("my unsaved thought\n");
+  });
+
   it("a new note of the call itself is removed", async () => {
     const { cloneA, call } = await refusingCommits();
     expect((await call("handoff_send", { type: "errand", title: "T", request: "r" })).failed).toBe(true);

@@ -63,16 +63,21 @@ export function createDesk(config: DeskConfig) {
   }
 
   /**
-   * Puts paths back as they were: unstaged, and tracked files checked out. A file git doesn't know gets its text from `before` back; it
-   * is deleted only when this same call made it (`made`), because anything else is someone's only copy.
+   * Puts paths back as they were: unstaged, and with their text from `before`, which may hold edits that were never committed. Without
+   * that text a tracked file is checked out, and any other file is deleted only when this same call made it (`made`), because anything
+   * else is someone's only copy. A file that no longer holds what this call wrote (`written`) was saved by a person meanwhile and stays.
    */
-  async function restore(paths: string[], before: Record<string, string> = {}, made: ReadonlySet<string> = new Set()) {
+  async function restore(paths: string[], before: Record<string, string> = {}, made: ReadonlySet<string> = new Set(), written: Record<string, string> = {}) {
     if (!sync || !paths.length) return;
     await git(sync.root, ["reset", "-q", "--", ...paths]).catch(() => undefined);
     for (const file of paths) {
+      if (written[file] !== undefined && await readInside(rootDir, file).catch(() => null) !== written[file]) continue;
+      if (before[file] !== undefined) {
+        await lstat(file).then(info => info.isFile() ? replaceNote(rootDir, file, before[file]!, info) : undefined).catch(() => undefined);
+        continue;
+      }
       const tracked = await git(sync.root, ["ls-files", "--", file]).catch(() => "");
       if (tracked) await git(sync.root, ["checkout", "-q", "--", file]).catch(() => undefined);
-      else if (before[file] !== undefined) await lstat(file).then(info => info.isFile() ? replaceNote(rootDir, file, before[file]!, info) : undefined).catch(() => undefined);
       else if (made.has(file)) await removeInside(rootDir, file);
     }
   }
@@ -80,20 +85,29 @@ export function createDesk(config: DeskConfig) {
   /**
    * After a push that failed twice: if the remote moved on and our one new commit couldn't be rebased onto it (the agent
    * and Claude edited the same lines), our commit is dropped so the clone isn't stuck failing every later pull. A push
-   * that failed for another reason (offline) keeps its commit for the next call.
+   * that failed for another reason (offline) keeps its commit for the next call. `putBack` returns the commit's own files to the text they
+   * had before the call, so edits a person had not committed yet are stashed below instead of going down with the commit.
    */
-  async function dropConflictedCommit(message: string): Promise<false | { editsInStash: boolean }> {
+  async function dropConflictedCommit(message: string, edited: string[], putBack: () => Promise<void>): Promise<false | { editsInStash: boolean }> {
     if (!sync) return false;
     const rebased = await git(sync.root, ["merge-base", "--is-ancestor", "@{u}", "HEAD"]).then(() => true, () => false);
     const ahead = Number(await git(sync.root, ["rev-list", "--count", "@{u}..HEAD"]).catch(() => "0"));
     const ours = (await git(sync.root, ["log", "-1", "--format=%s"]).catch(() => "")) === message.split("\n")[0];
     if (rebased || ahead !== 1 || !ours) return false;
     let editsInStash = false;
+    await git(sync.root, ["reset", "-q", "--soft", "HEAD~1"]);
+    await putBack();
+    // Staged, so that a note git doesn't know yet goes into the stash too.
+    if (edited.length) await git(sync.root, ["add", "--", ...edited]).catch(() => undefined);
     // The user's own uncommitted edits to other tracked files (say, handoff.md) ride out the reset in a stash.
     const dirty = Boolean(await git(sync.root, ["status", "--porcelain", "--untracked-files=no"]).catch(() => ""));
     const who = sync.identity ? ["-c", `user.name=${sync.identity.name}`, "-c", `user.email=${sync.identity.email}`] : ["-c", "user.name=handoff-desk", "-c", "user.email=handoff-desk@localhost"];
     if (dirty) await git(sync.root, [...who, "stash", "push", "--quiet", "--message", "handoff-desk: your uncommitted edits"]);
-    await git(sync.root, ["reset", "-q", "--hard", "@{u}"]);
+    // --keep, not --hard: a file git doesn't know that stands where the remote has one is someone's only copy, and --hard would replace it.
+    await git(sync.root, ["reset", "-q", "--keep", "@{u}"]).catch(async (error: unknown) => {
+      if (dirty) await git(sync.root, ["stash", "pop", "--quiet"]).catch(() => undefined);
+      throw error;
+    });
     // A conflict here leaves the edits in `git stash`, where nothing is lost; the caller says so, because the file then looks reverted.
     if (dirty) {
       const back = await git(sync.root, ["stash", "pop", "--quiet"]).then(() => true, () => false);
@@ -289,24 +303,27 @@ export function createDesk(config: DeskConfig) {
       if (!sync) return withLock(rootDir, async () => ({ ...(await task(rootDir)).result, committed: false }));
       return serial(async () => {
         let files = touches;
-        let before: Record<string, string> | undefined;
+        const before: Record<string, string> = {};
+        const written: Record<string, string> = {};
         const made = new Set<string>();
         for (const file of touches) if (await lstat(file).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT")) made.add(file);
+        for (const file of touches) await readInside(rootDir, file).then(text => { if (text !== null) before[file] = text; }, () => undefined);
         try {
           const done = await task(rootDir);
           files = [...new Set([...touches, ...done.files])];
-          before = done.before;
+          Object.assign(before, done.before);
+          for (const file of done.files) await readInside(rootDir, file).then(text => { if (text !== null) written[file] = text; }, () => undefined);
           // Judged after staging: a rewrite that only differs in line endings (Windows checkouts) isn't a change.
           if (done.files.length) await git(sync.root, ["add", "--", ...done.files]);
           const changed = done.files.length ? await git(sync.root, ["diff", "--cached", "--name-only", "--", ...done.files]) : "";
           if (!changed) {
-            await restore(done.files, before, made);
+            await restore(done.files, before, made, written);
             return { ...done.result, committed: false };
           }
           try {
             await commitAndPush(sync.root, done.files, done.message, sync.identity);
           } catch (error) {
-            const dropped = error instanceof PushFailedError ? await dropConflictedCommit(done.message) : false;
+            const dropped = error instanceof PushFailedError ? await dropConflictedCommit(done.message, done.files.filter(file => before[file] !== undefined), () => restore(done.files, before, made, written)) : false;
             if (dropped) {
               const stashNote = dropped.editsInStash ? " Your own unsaved edits in the desk folder clashed with the new changes, so they are kept in git stash (run git stash list, then git stash pop there)." : "";
               throw new Error(`The desk changed meanwhile: the agent edited the same note at the same time, so nothing was saved. Read the note again and redo the change.${stashNote}`);
@@ -315,7 +332,7 @@ export function createDesk(config: DeskConfig) {
           }
           return { ...done.result, committed: true };
         } catch (error) {
-          if (!(error instanceof PushFailedError)) await restore(files, before, made);
+          if (!(error instanceof PushFailedError)) await restore(files, before, made, written);
           throw error;
         }
       });

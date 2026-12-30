@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A failed commit no longer loses what you wrote in a note.** With a shared desk, an edit you had not committed yet was thrown away when the commit of an answer or an inbox reply failed in the same note. The note now gets exactly the text it had before the call, and anything you save while the commit runs stays. When the agent changed the same note at the same moment, your edit goes to `git stash` and the error says so. A file git does not know is never replaced by one the agent pushed.
+
 ## 1.2.7 (2026-12-29)
 
 **Two security fixes. Both problems are in 1.2.6 and every earlier version, and matter when someone you don't fully trust can write to your desk (a shared repository) or to the folder you start your client in. Please update.**

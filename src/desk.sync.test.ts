@@ -232,6 +232,49 @@ describe("writeFiles over git", () => {
     expect(await readFile(path.join(cloneA, "handoff.md"), "utf8")).toContain("my unsaved thought");
   });
 
+  it("keeps the user's uncommitted edits to the very note it answered when it drops our conflicted change", async () => {
+    const { desk, cloneA, cloneB } = await setup();
+    await mkdir(path.join(cloneA, "Inbox"), { recursive: true });
+    await desk.writeFiles(async () => {
+      await writeFile(inbox(cloneA), "# N\n\nbase line\n");
+      return { files: [inbox(cloneA)], message: "Handoff: add n", result: {} };
+    });
+    sh(cloneB, ["pull", "--rebase", "-q"]);
+    const mine = "# N\n\nbase line, my unsaved thought\n";
+    await writeFile(inbox(cloneA), mine);
+    await expect(desk.writeFiles(async () => {
+      await writeFile(path.join(cloneB, "Inbox", "n.md"), "# N\n\nagent line\n");
+      sh(cloneB, ["commit", "-q", "-am", "agent edit"]);
+      sh(cloneB, ["push", "-q"]);
+      await writeFile(inbox(cloneA), `${mine}\nour reply\n`);
+      return { files: [inbox(cloneA)], before: { [inbox(cloneA)]: mine }, message: "Handoff: our edit", result: {} };
+    })).rejects.toThrow(/git stash pop/);
+    expect(sh(cloneA, ["stash", "show", "-p"])).toContain("my unsaved thought");
+    expect(sh(cloneA, ["stash", "show", "-p"])).not.toContain("our reply");
+    expect(await readFile(inbox(cloneA), "utf8")).toContain("agent line");
+  });
+
+  it("never replaces a file git doesn't know that stands where the agent pushed one, when it drops our conflicted change", async () => {
+    const { desk, cloneA, cloneB } = await setup();
+    await mkdir(path.join(cloneA, "Inbox"), { recursive: true });
+    await desk.writeFiles(async () => {
+      await writeFile(inbox(cloneA), "# N\n\nbase line\n");
+      return { files: [inbox(cloneA)], message: "Handoff: add n", result: {} };
+    });
+    sh(cloneB, ["pull", "--rebase", "-q"]);
+    await expect(desk.writeFiles(async () => {
+      await writeFile(path.join(cloneB, "Inbox", "n.md"), "# N\n\nagent line\n");
+      await writeFile(path.join(cloneB, "list.md"), "agent list\n");
+      sh(cloneB, ["add", "-A"]);
+      sh(cloneB, ["commit", "-q", "-m", "agent edit"]);
+      sh(cloneB, ["push", "-q"]);
+      await writeFile(path.join(cloneA, "list.md"), "my own list\n");
+      await writeFile(inbox(cloneA), "# N\n\nour line\n");
+      return { files: [inbox(cloneA)], message: "Handoff: our edit", result: {} };
+    })).rejects.toThrow();
+    expect(await readFile(path.join(cloneA, "list.md"), "utf8")).toBe("my own list\n");
+  });
+
   it("says where the user's edits are when they clash and end up in the stash", async () => {
     const { desk, cloneA, cloneB } = await setup();
     await mkdir(path.join(cloneA, "Inbox"), { recursive: true });
