@@ -254,6 +254,41 @@ describe("desk over git", () => {
     expect(readFileSync(note, "utf8")).toContain("Booked for Friday.");
   });
 
+  it("wait still says at the end that a person's edit went to the stash at its first look", async () => {
+    const { desk, bare, cloneA, cloneB, theirs, next } = await clashWithEdit();
+    next(() => sh(cloneA, ["remote", "set-url", "origin", `${bare}-gone`]));
+    await expect(desk.send({ type: "errand", title: "Book dentist", request: "ours" })).rejects.toThrow(/committed in the desk's clone/);
+    theirs();
+    sh(cloneA, ["remote", "set-url", "origin", bare]);
+    let looks = 0;
+    const { item } = await desk.wait(1, { maxMs: 60_000, clock: () => 0, sleep: async () => { if (++looks === 2) await agentAnswers(cloneB); } });
+    expect(item).toMatchObject({ id: 2, status: "done", warning: expect.stringMatching(/git stash pop[\s\S]*#1 is now #2/) as string });
+    expect(stashed(cloneA)).toContain("my unsaved thought");
+  });
+
+  it("never sends an answer that a person is still writing in the note", async () => {
+    const { desk, bare, cloneA } = await setup();
+    await desk.send({ type: "errand", title: "Book dentist", request: "r" });
+    const name = "2026-01-15 Item 01 - Book dentist.md";
+    const note = path.join(cloneA, "Desk", name);
+    const typing = `${(await readFile(note, "utf8")).replace("status: waiting", "status: done")}\nBooked for Fri`;
+    await writeFile(note, typing);
+    expect(await desk.answer(1, "The agent's answer")).toMatchObject({ answered: false, committed: false });
+    expect(await readFile(note, "utf8")).toBe(typing);
+    expect(sh(bare, ["show", `main:Desk/${name}`])).toContain("status: waiting");
+  });
+
+  it("a new note that takes an old number again carries no warning about it", async () => {
+    const { desk, bare, cloneA } = await waitingUnderAnOldNumber();
+    expect((await desk.read(1)).warning).toMatch(/#1 is now #2/);
+    sh(cloneA, ["rm", "-q", "-r", "Desk"]);
+    sh(cloneA, ["commit", "-q", "-m", "clean up"]);
+    sh(cloneA, ["push", "-q"]);
+    expect(await desk.send({ type: "errand", title: "Fresh start", request: "r" })).toMatchObject({ id: 1 });
+    expect(await desk.read(1)).not.toHaveProperty("warning");
+    expect(remoteLog(bare)[0]).toContain("Fresh start");
+  });
+
   it("refuses to write when the remote is unreachable at the start, and writes nothing", async () => {
     const { desk, bare, cloneA } = await setup();
     sh(cloneA, ["remote", "set-url", "origin", `${bare}-gone`]);

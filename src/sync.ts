@@ -18,8 +18,13 @@ export class PushFailedError extends Error {
   }
 }
 
+export const EDITS_STASHED = "Your uncommitted edits to tracked files conflict with changes just pulled from the remote, so they were left in `git stash` (see `git stash list`; `git stash pop` brings them back). The desk itself is up to date and nothing was lost; the next call will work.";
 /** The pull itself worked, but the person's own uncommitted edits clash with it and now wait in `git stash`. */
-export class EditsStashedError extends Error {}
+export class EditsStashedError extends Error {
+  constructor() {
+    super(EDITS_STASHED);
+  }
+}
 
 /** git never stops to ask for a password: there is no one at an MCP server's terminal. */
 export const NO_PROMPT_ENV = { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
@@ -82,7 +87,7 @@ export async function pullRebase(cwd: string, identity?: Identity, timeoutMs?: n
     // The edits conflict with what was just pulled. `stash pop` keeps the stash on conflict, so nothing is lost:
     // drop the half-applied merge and leave the clone clean and current.
     await git(cwd, ["reset", "--hard", "--quiet", "HEAD"]);
-    throw new EditsStashedError("Your uncommitted edits to tracked files conflict with changes just pulled from the remote, so they were left in `git stash` (see `git stash list`; `git stash pop` brings them back). The desk itself is up to date and nothing was lost; the next call will work.");
+    throw new EditsStashedError();
   }
 }
 

@@ -4,7 +4,7 @@ import { assertInside, readInside, removeInside } from "./inside.js";
 import { withLock } from "./lock.js";
 import { answerNote, findSecret, localIso, nextId, noteFileName, noteId, parseNote, renderNote, safeTitle, type AnswerStatus, type Item, type NoteType } from "./note.js";
 import { replaceNote } from "./replace.js";
-import { commitAndPush, EditsStashedError, git, pullRebase, PushFailedError, pushPending, READ_GIT_TIMEOUT_MS, type SyncHandle } from "./sync.js";
+import { commitAndPush, EDITS_STASHED, EditsStashedError, git, pullRebase, PushFailedError, pushPending, READ_GIT_TIMEOUT_MS, type SyncHandle } from "./sync.js";
 
 /**
  * `deskDir`: where notes live. `rootDir`: the folder holding handoff.md, Desk/ and Inbox/ (default: deskDir's parent).
@@ -36,6 +36,8 @@ export function createDesk(config: DeskConfig) {
   let queue: Promise<unknown> = Promise.resolve();
   /** Numbers of ours that a later call had to change, old to new: whoever saw the old one may still ask for it. */
   const renumbered = new Map<number, number>();
+  /** Notes with an answer of ours that a commit hook held back: only these go out with a retry, never one a person is still writing. */
+  const heldBack = new Set<string>();
   const serial = <T>(task: (stale?: string) => Promise<T>, options: { offlineOk?: boolean; pullMs?: number } = {}): Promise<T> => {
     if (!sync) return task();
     const locked = async () => (await config.prepare?.(), withLock(sync.gitDir, async () => {
@@ -245,6 +247,7 @@ export function createDesk(config: DeskConfig) {
       const taken = (await readdir(config.deskDir)).some(name => name !== sent.file && noteId(name) === sent.id);
       if (taken) return { ...await renumber(input, sent.id, created, path.join(config.deskDir, sent.file)), ...(warning ? { warning } : {}) };
     }
+    renumbered.delete(sent.id);
     return { id: sent.id, path: `${folder}/${sent.file}`, ...(warning ? { warning } : {}) };
   }
 
@@ -289,6 +292,7 @@ export function createDesk(config: DeskConfig) {
     const started = clock();
     let slept = 0;
     let followed: string | undefined;
+    let stashed: string | undefined;
     // Reads can be slow (a git pull each), so the limit is wall-clock time, not the sum of the sleeps.
     const elapsed = () => Math.max(slept, clock() - started);
     // In a plain folder an agent may be saving the note at the moment of a look: it is then empty for an instant, so look once more.
@@ -299,6 +303,8 @@ export function createDesk(config: DeskConfig) {
         await sleep(SETTLE_MS);
         return read(id);
       });
+      // Said by one look only, but the person's edit stays out of the file until they fetch it from the stash.
+      if (item.stale?.includes(EDITS_STASHED)) stashed = EDITS_STASHED;
       const to = renumbered.get(id);
       if (to === undefined || to === known) return item;
       // The pull of this very look gave our note another number: go on with ours, not with the note that has the old number now.
@@ -324,15 +330,16 @@ export function createDesk(config: DeskConfig) {
       item = next;
       if (settled) break;
     }
-    return { item: followed ? { ...item, warning: followed } : item, answered: item.status !== "waiting", waitedMs: elapsed() };
+    const warning = [stashed, followed].filter(Boolean).join(" ");
+    return { item: warning ? { ...item, warning } : item, answered: item.status !== "waiting", waitedMs: elapsed() };
   }
 
   /**
-   * An answer that is in the file but in no commit: a commit hook changed the note and then refused, so it no longer was what we wrote and
-   * was left alone. Without this it would stay here for good, because the note no longer counts as waiting.
+   * An answer of ours that is in the file but in no commit: a commit hook changed the note and then refused, so it no longer was what we
+   * wrote and was left alone. Without this it would stay here for good, because the note no longer counts as waiting.
    */
   async function unsentAnswer(item: Item): Promise<{ files: string[]; before: Record<string, string> } | null> {
-    if (!sync) return null;
+    if (!sync || !heldBack.has(item.file) || !item.reply?.trim() || !["done", "declined", "info"].includes(item.status)) return null;
     const full = path.join(config.deskDir, item.file);
     const committed = await git(config.deskDir, ["show", `HEAD:./${item.file}`]).then(text => parseNote(text, item.file), () => null);
     if (committed?.status !== "waiting") return null;
@@ -344,11 +351,13 @@ export function createDesk(config: DeskConfig) {
   async function answer(id: number, reply: string, status: AnswerStatus) {
     const secret = findSecret(reply);
     if (secret) throw new Error(`Refused: this reply looks like it contains ${secret}. Desk notes never hold passwords, codes or keys.`);
-    return desk.writeFiles(async () => {
+    let file: string | undefined;
+    const result = await desk.writeFiles(async () => {
       // Two senders can briefly file the same number: answer the oldest one that is still waiting, so the other is not stuck behind it.
       const same = (await readAll()).filter(candidate => candidate.id === id).sort((a, b) => a.created.localeCompare(b.created) || a.file.localeCompare(b.file));
       const found = same.find(candidate => candidate.status === "waiting") ?? same[0];
       if (!found) throw new Error(`No desk item #${id}.`);
+      file = found.file;
       const unsent = found.status === "waiting" ? null : await unsentAnswer(found);
       if (unsent) return { ...unsent, message: `Handoff: answered ${id} (${found.status})`, result: { id, answered: true, status: found.status, note: `Item #${id} was already marked ${found.status} here, but that was never sent. The reply saved then has now gone out, not the one in this call.` } };
       if (found.status !== "waiting") return { files: [], message: "", result: { id, answered: false, status: found.status, note: found.status === "info" ? "This item is a status line; nothing to answer." : `Item #${id} is already ${found.status}; nothing was changed.` } };
@@ -362,7 +371,14 @@ export function createDesk(config: DeskConfig) {
       if (before === null) throw new Error(`Refused: ${found.file} is not a regular note file.`);
       await replaceNote(rootDir, full, answerNote(before, reply, final as AnswerStatus, localIso(now())), info);
       return { files: [full], before: { [full]: before }, message: `Handoff: answered ${id} (${final})`, result: { id, answered: true, status: final, note: `Item #${id} marked ${final}.` } };
+    }).catch(async (error: unknown) => {
+      // Only when our answer stayed in the file: otherwise the note is waiting again, and the retry answers it as usual.
+      const left = file && !(error instanceof PushFailedError) ? await readInside(rootDir, path.join(config.deskDir, file)).catch(() => null) : null;
+      if (file && left && parseNote(left, file)?.status !== "waiting") heldBack.add(file);
+      throw error;
     });
+    if (file) heldBack.delete(file);
+    return result;
   }
 
   const desk = {
