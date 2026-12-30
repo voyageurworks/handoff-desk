@@ -76,7 +76,9 @@ export function createDesk(config: DeskConfig) {
     for (const file of paths) {
       if (written[file] !== undefined && await readInside(rootDir, file).catch(() => null) !== written[file]) continue;
       if (before[file] !== undefined) {
-        await lstat(file).then(info => info.isFile() ? replaceNote(rootDir, file, before[file]!, info) : undefined).catch(() => undefined);
+        const info = await lstat(file).catch(() => null);
+        if (!info) await inside(file).then(() => writeFile(file, before[file]!, { encoding: "utf8", flag: "wx" })).catch(() => undefined);
+        else if (info.isFile()) await replaceNote(rootDir, file, before[file]!, info).catch(() => undefined);
         continue;
       }
       const tracked = await git(sync.root, ["ls-files", "--", file]).catch(() => "");

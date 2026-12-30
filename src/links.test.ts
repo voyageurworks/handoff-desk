@@ -352,6 +352,18 @@ describe("the clean-up after a failed commit deletes only what the same call mad
     expect(await readFile(file, "utf8")).toBe("my unsaved thought\n");
   });
 
+  it("writeFiles: a file named in `touches` comes back when the task deleted it and then failed", async () => {
+    const { cloneA, sync } = await refusingCommits();
+    const desk = createDesk({ deskDir: path.join(cloneA, "Desk"), rootDir: cloneA, sync });
+    const file = path.join(cloneA, "README.md");
+    await writeFile(file, "my unsaved thought\n");
+    await expect(desk.writeFiles(async () => {
+      await rm(file);
+      throw new Error("stopped half-way");
+    }, [file])).rejects.toThrow("stopped half-way");
+    expect(await readFile(file, "utf8")).toBe("my unsaved thought\n");
+  });
+
   it("a new note of the call itself is removed", async () => {
     const { cloneA, call } = await refusingCommits();
     expect((await call("handoff_send", { type: "errand", title: "T", request: "r" })).failed).toBe(true);
