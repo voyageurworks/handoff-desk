@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BACKOFF_MS, MAX_AGE_MS, MAX_ATTEMPTS, enqueue, flushOutbox, outboxDir, type Attempt, type OutboxEntry } from "./outbox.js";
+import { BACKOFF_MS, MAX_AGE_MS, MAX_ATTEMPTS, doorbellsFor, enqueue, flushOutbox, outboxDir, recordRung, type Attempt, type OutboxEntry } from "./outbox.js";
 
 const t0 = new Date("2026-11-03T10:00:00Z");
 const later = (ms: number) => new Date(t0.getTime() + ms);
@@ -30,6 +30,33 @@ describe("the outbox file", () => {
     expect(a.startsWith(path.join("/home/me", ".handoff-desk"))).toBe(true);
     expect(path.relative("/home/me/handoff", a).startsWith("..")).toBe(true);
     expect(outboxDir("/home/me/handoff", { HANDOFF_STATE_DIR: "/var/state" }, "/home/me").startsWith(path.resolve("/var/state"))).toBe(true);
+  });
+});
+
+// Windows refuses to replace a file that a virus scanner, a backup or an editor has open; other systems don't mind.
+describe("another program has the file open", () => {
+  it("for a moment: the change is written once it lets go", async () => {
+    const dir = await fresh();
+    await enqueue(dir, 1, ["slack"], t0);
+    await recordRung(dir, 1, ["email"]);
+    const held = await Promise.all(["outbox.json", "rung.json"].map(name => open(path.join(dir, name), "r")));
+    setTimeout(() => void held.map(handle => handle.close()), 150);
+    await enqueue(dir, 2, ["slack"], t0);
+    expect((await entries(dir)).map(entry => entry.id)).toEqual([1, 2]);
+    const again = await open(path.join(dir, "rung.json"), "r");
+    setTimeout(() => void again.close(), 150);
+    await recordRung(dir, 2, ["email"]);
+    expect((await doorbellsFor(dir, 2)).notified).toEqual(["email"]);
+  });
+  it.runIf(process.platform === "win32")("for good: it gives up soon and leaves no half file behind", async () => {
+    const dir = await fresh();
+    await enqueue(dir, 1, ["slack"], t0);
+    const held = await open(path.join(dir, "outbox.json"), "r");
+    const started = Date.now();
+    await expect(enqueue(dir, 2, ["slack"], t0)).rejects.toThrow(/EPERM|EBUSY|EACCES/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await held.close();
+    expect(await readdir(dir)).toEqual(["outbox.json"]);
   });
 });
 
