@@ -3,17 +3,17 @@
 ## The client shows no handoff tools
 
 - Run `npx -y @voyageurworks/handoff-desk doctor` first: it checks Node, the desk folder, handoff.md, the notes, sync and the doorbells, and says what to fix. `npx -y @voyageurworks/handoff-desk --version` shows which version `npx` found.
-- Starting from a clone instead of `npx` (contributors only)? Build it (`pnpm install && pnpm build`) and check that `dist/main.js` exists, and use its **absolute** path in the config (relative paths break when the client starts from another folder; on Windows use forward slashes).
+- Starting from a clone instead of `npx` (contributors only)? See [Running from a clone](clients.md#running-from-a-clone-contributors).
 - Is Node 22 or newer on the client's `PATH`? Run `node --version`. A client started from a launcher may not see the Node you use in a terminal; put the full path to `node` in the command if needed.
 - Restart the client after editing its config. Claude Code: `claude mcp list` shows whether the server connected.
 
 ## The client says disconnected, failed or timed out the first time
 
-The first start of `npx -y @voyageurworks/handoff-desk` downloads the package, and some clients give up after a few seconds. We saw exactly this with Gemini CLI on a cold cache: "Disconnected", and "Connected" a minute later. Run `npx -y @voyageurworks/handoff-desk config --list` once in a terminal (it fills the npm cache), then restart the client. If it still fails, run `handoff-desk doctor`.
+The first start of `npx -y @voyageurworks/handoff-desk` downloads the package, and some clients give up after a few seconds. We saw exactly this with Gemini CLI on a cold cache: "Disconnected", and "Connected" a minute later. Run `npx -y @voyageurworks/handoff-desk config --list` once in a terminal (it fills the npm cache), then restart the client. If it still fails, run `npx -y @voyageurworks/handoff-desk doctor`.
 
 ## A Telegram or Slack message did not arrive
 
-1. Run `handoff-desk doctor --client <your client>` (or `doctor` if the settings are in your terminal's environment): it checks the token and chat id shapes, the webhook, and whether anything is waiting to be re-sent. `doctor --ping` sends a test message and shows the reason it was refused.
+1. Run `npx -y @voyageurworks/handoff-desk doctor --client <your client>` (or `doctor` if the settings are in your terminal's environment): it checks the token and chat id shapes, the webhook, and whether anything is waiting to be re-sent. `doctor --ping` sends a test message and shows the reason it was refused.
 2. `handoff_send` returns `notified` and, for a channel that did not ring, a reason. 401, 403 and 404 mean the token, chat or webhook is wrong or gone. 429 and 5xx, a timeout or no network are tried again by themselves (on the next start and the next send, with growing waits, up to 5 times or 3 days), and the message then starts with "Re-sent".
 3. A Telegram bot cannot write first: send it a message (or add it to the group) once. A Slack webhook is tied to one channel.
 
@@ -23,7 +23,7 @@ Codex asks before calling a tool that is not read-only, and a non-interactive `c
 
 ## `claude mcp add` says "missing required argument"
 
-You are probably in Windows PowerShell 5.1, which drops a bare `--`. Write it in quotes: `claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" '--' node C:/path/to/handoff-desk/dist/main.js`. On macOS and Linux shells the bare `--` is fine.
+You are probably in Windows PowerShell 5.1, which drops a bare `--`. Write it in quotes: `claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'`. On macOS and Linux shells the bare `--` is fine.
 
 ## PowerShell says `npx.ps1` cannot be loaded
 
@@ -49,7 +49,7 @@ If the answer never comes, the agent probably has not noticed the note. Nothing 
 
 If a read or a wait comes back with a `stale` note, the shared repository could not be reached within 15 seconds, so you are seeing this computer's last copy; call again when the network is back (nothing is lost).
 
-To rule out the agent, run the stand-in (`node dist/main.js stand-in`) and hand it a question.
+To rule out the agent, run the stand-in (`npx -y @voyageurworks/handoff-desk stand-in`, with `HANDOFF_DIR` set to the desk) and hand it a question.
 
 ## "Refused: this item looks like it contains a password"
 

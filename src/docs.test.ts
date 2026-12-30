@@ -20,8 +20,8 @@ describe("documentation", () => {
     expect(json.length).toBeGreaterThanOrEqual(3);
     for (const config of json) {
       const servers = config.mcpServers ?? config.servers;
-      expect(servers.handoff.command).toBe("node");
-      expect(servers.handoff.args[0]).toMatch(/dist\/main\.js$/);
+      expect(servers.handoff.command).toBe("npx");
+      expect(servers.handoff.args).toEqual(["-y", "@voyageurworks/handoff-desk"]);
       expect(servers.handoff.env.HANDOFF_DIR).toBeTruthy();
     }
   });
@@ -29,8 +29,8 @@ describe("documentation", () => {
   it("the Codex example sets the same command, arguments and environment", () => {
     const toml = blocks(read("docs/clients.md"), "toml").join("\n");
     expect(toml).toContain("[mcp_servers.handoff]");
-    expect(toml).toContain('command = "node"');
-    expect(toml).toMatch(/args = \["[^"]*dist\/main\.js"\]/);
+    expect(toml).toContain('command = "npx"');
+    expect(toml).toContain('args = ["-y", "@voyageurworks/handoff-desk"]');
     expect(toml).toContain("[mcp_servers.handoff.env]");
     expect(toml).toContain("HANDOFF_DIR");
   });

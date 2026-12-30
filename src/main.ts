@@ -13,7 +13,7 @@ import { setupCommand, terminalAsk } from "./setup.js";
 import { runStandIn } from "./standin.js";
 import { detectSync, ensureClone, git, type SyncHandle } from "./sync.js";
 
-const USAGE = "Usage: handoff-desk [--help | --version | setup | init [dir] | stand-in [--once] [--git] | config --client <name> | config --list | install --client <name> | doctor]\n  (no argument)  start the MCP server on stdio\n  setup          guided setup: asks who sends and who answers, creates the desk, prints every step (--prompt: a block to paste into an AI assistant)\n  init [dir]     create the desk folder and a handoff.md to edit (default: HANDOFF_DIR or ~/handoff)\n  stand-in       a stand-in agent that answers waiting items, for testing\n  config         print the settings block for an MCP client (--list shows the clients)\n  install        add the server to a client's own settings file (dry run unless --write)\n  doctor         check the setup and say what to fix (--client <name> reads that client's settings; --ping sends a test message to Telegram and Slack)";
+const USAGE = "Usage: npx -y @voyageurworks/handoff-desk [--help | --version | setup | init [dir] | stand-in [--once] [--git] | config --client <name> | config --list | install --client <name> | doctor]\n  (no argument)  start the MCP server on stdio\n  setup          guided setup: asks who sends and who answers, creates the desk, prints every step (--prompt: a block to paste into an AI assistant)\n  init [dir]     create the desk folder and a handoff.md to edit (default: HANDOFF_DIR or ~/handoff)\n  stand-in       a stand-in agent that answers waiting items, for testing\n  config         print the settings block for an MCP client (--list shows the clients)\n  install        add the server to a client's own settings file (dry run unless --write)\n  doctor         check the setup and say what to fix (--client <name> reads that client's settings; --ping sends a test message to Telegram and Slack)";
 
 guardPrograms();
 const [command, ...rest] = process.argv.slice(2);
@@ -35,7 +35,7 @@ async function resolveSync(): Promise<SyncHandle | null> {
 if (command === "--help" || command === "-h" || command === "help") {
   console.log(`${USAGE}
 
-First time? Run: handoff-desk setup   (it asks a few questions and prints every step)
+First time? Run: npx -y ${PACKAGE} setup   (it asks a few questions and prints every step)
 Docs: https://github.com/voyageurworks/handoff-desk#readme`);
 } else if (command === "--version" || command === "-v" || command === "version") {
   console.log(packageVersion);
@@ -105,7 +105,7 @@ Docs: https://github.com/voyageurworks/handoff-desk#readme`);
   const value = (flag: string) => { const at = rest.indexOf(flag); return at >= 0 ? rest[at + 1] : undefined; };
   const id = value("--client");
   if (!id) {
-    console.error(`Usage: handoff-desk install --client <name> [--dir <desk folder>] [--write] [--force]\n  Clients it can edit: ${INSTALLABLE.join(", ")}. Add --write to change the file; without it nothing is changed.`);
+    console.error(`Usage: npx -y ${PACKAGE} install --client <name> [--dir <desk folder>] [--write] [--force]\n  Clients it can edit: ${INSTALLABLE.join(", ")}. Add --write to change the file; without it nothing is changed.`);
     process.exit(2);
   }
   const windows = rest.includes("--windows") || process.platform === "win32";

@@ -1,19 +1,21 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { configCommand } from "./clientConfig.js";
+import { CLIENTS, configCommand } from "./clientConfig.js";
 import { loadConfig } from "./config.js";
 import { runDoctor } from "./doctor.js";
 import { nextSteps } from "./init.js";
 import { installClient } from "./install.js";
 import { buildServer } from "./server.js";
-import { SETUP_PROMPT, setupSteps } from "./setup.js";
+import { AGENTS, SETUP_PROMPT, setupCommand, setupSteps } from "./setup.js";
+import { detectSync } from "./sync.js";
 import { ensureBuilt } from "./testBuild.js";
+import { makeRemote, sh } from "./testRepos.js";
 
 /** What a first-time user types, reads and copies, on every system and shell. */
 const root = path.resolve(import.meta.dirname, "..");
@@ -170,4 +172,81 @@ describe("a mistyped desk folder", () => {
     expect(first.warning).toMatch(/did not exist.*HANDOFF_DIR/);
     expect((await send()).warning).toBeUndefined();
   });
+});
+
+describe("setup for a cloud agent", () => {
+  const order = (text: string, parts: string[]) => parts.map(part => { expect(text).toContain(part); return text.indexOf(part); });
+  it("starts with the clone, makes no desk that git clone would then refuse, and leaves out no step", async () => {
+    const dir = path.join(await temp("cloud"), "desk");
+    const { out, code } = await setupCommand(["--client", "cursor", "--agent", "cloud", "--dir", dir], { defaultDir: dir });
+    expect(code).toBe(0);
+    expect(existsSync(dir)).toBe(false);
+    const shown = process.platform === "win32" ? dir.replaceAll("\\", "/") : dir;
+    const at = order(out, [`git clone <address of your private repository> "${shown}"`, `npx -y ${PACKAGE} init "${shown}"`, `Edit ${shown}/handoff.md`, `git -C "${shown}" add handoff.md .gitignore`, `git -C "${shown}" commit -m "Set up the desk"`, `git -C "${shown}" push -u origin HEAD`, "Add handoff-desk to Cursor", "https://github.com/voyageurworks/handoff-desk/blob/main/templates/agent-skill/SKILL.md", "Check the setup"]);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+  it("in a clone it makes the desk at once and goes on from there", async () => {
+    const { cloneA } = await makeRemote();
+    const { out } = await setupCommand(["--agent", "cloud", "--dir", cloneA], { defaultDir: cloneA });
+    expect(existsSync(path.join(cloneA, "handoff.md"))).toBe(true);
+    expect(out).not.toContain("git clone <");
+    expect(out).toContain("push -u origin HEAD");
+  });
+  it("every client's settings, and doctor, require the sync; other setups are left alone", () => {
+    for (const client of CLIENTS) for (const windows of [false, true]) {
+      const print = (agent: "cloud" | "local") => setupSteps({ client: client.id, agent, dir: "/d", windows });
+      expect(print("cloud").match(/HANDOFF_SYNC["=: ]+git/g)?.length, client.id).toBeGreaterThanOrEqual(2);
+      expect(print("local"), client.id).not.toContain("HANDOFF_SYNC");
+    }
+    expect(setupSteps({ client: "cursor", agent: "cloud", dir: "/d", windows: true })).toContain(`$env:HANDOFF_DIR = "/d"; $env:HANDOFF_SYNC = "git"; npx -y ${PACKAGE} doctor`);
+  });
+  it("with that setting a desk that does not sync is an error, in the server and in doctor", async () => {
+    const env = { HANDOFF_DIR: await temp("plain"), HANDOFF_SYNC: "git", HANDOFF_STATE_DIR: await temp("state") };
+    const server = buildServer(loadConfig(env), () => detectSync(env.HANDOFF_DIR, env));
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "newcomer-test", version: "1.0.0" });
+    await client.connect(clientSide);
+    const result = await client.callTool({ name: "handoff_send", arguments: { type: "question", title: "T", request: "r" } }) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/not inside a git repository/);
+    expect((await runDoctor({ env })).code).toBe(1);
+  });
+  it("the printed git commands make a desk that syncs, from an empty private repository", async () => {
+    const base = await temp("empty");
+    const [remote, dir] = [path.join(base, "remote.git"), path.join(base, "desk")];
+    sh(base, ["init", "-q", "--bare", "-b", "main", remote]);
+    sh(base, ["clone", "-q", remote, dir]);
+    for (const [key, value] of [["user.name", "me"], ["user.email", "me@example.test"], ["commit.gpgsign", "false"]]) sh(dir, ["config", key!, value!]);
+    const { out } = await setupCommand(["--agent", "cloud", "--dir", dir], { defaultDir: dir });
+    const commands = lines(out).filter(line => line.startsWith("git -C "));
+    expect(commands).toHaveLength(3);
+    for (const command of commands) sh(base, [...command.slice(4).matchAll(/"([^"]*)"|(\S+)/g)].map(match => match[1] ?? match[2]!));
+    expect(await detectSync(dir, { HANDOFF_SYNC: "git" })).toBeTruthy();
+  });
+});
+
+describe("commands and links for someone who only has npx", () => {
+  // Contributors do have a clone: the README's folded section and the notes for maintainers.
+  const documents = ["README.md", ...readdirSync(path.join(root, "docs")).filter(name => !["releasing.md", "going-public-checklist.md"].includes(name)).map(name => `docs/${name}`)];
+  const bare = /(?<!@voyageurworks\/)handoff-desk (init|setup|config|install|doctor|stand-in|--)/;
+  it("the documents never use a bare handoff-desk or a built clone", () => {
+    const problems: string[] = [];
+    for (const file of documents) {
+      const text = readFileSync(path.join(root, file), "utf8").replace(/<details>[\s\S]*?<\/details>/g, "").replace(/^## Running from a clone[\s\S]*?(?=^## )/m, "");
+      for (const line of text.split("\n")) if (bare.test(line) || /dist\/main\.js/.test(line)) problems.push(`${file}: ${line.slice(0, 120)}`);
+    }
+    expect(problems).toEqual([]);
+  });
+  it("printed text gives whole commands and whole links", async () => {
+    const texts: string[] = [];
+    for (const client of CLIENTS) for (const platform of ["linux", "win32"]) { const { out, err } = configCommand(["--client", client.id], platform); texts.push(out!, err!); }
+    for (const agent of AGENTS) for (const windows of [false, true]) texts.push(setupSteps({ client: "claude-code", agent: agent.id, dir: "/d", windows }));
+    texts.push(configCommand([]).err!, (await setupCommand(["--help"], { defaultDir: "/d" })).out, nextSteps("/d", true));
+    for (const args of [["--help"], ["nonsense"], ["install"], ["install", "--client", "codex"], ["install", "--client", "cursor"]]) { const result = await program(args); texts.push(result.stdout, result.stderr); }
+    const dir = await temp("plain");
+    for (const env of [{ HANDOFF_DIR: dir }, { HANDOFF_DIR: path.join(dir, "missing") }]) texts.push(...(await runDoctor({ env: { ...env, HANDOFF_STATE_DIR: dir } })).checks.map(check => check.detail));
+    for (const client of ["cursor", "codex"]) texts.push(...(await runDoctor({ env: {}, client, home: dir })).checks.map(check => check.detail));
+    expect(texts.flatMap(text => text.split("\n")).filter(line => bare.test(line) || /(?<!blob\/main\/)(docs|templates)\/[\w-]+/.test(line)).map(line => line.trim().slice(0, 160))).toEqual([]);
+  }, 180_000);
 });

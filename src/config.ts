@@ -48,7 +48,9 @@ export function expandHome(p: string): string {
  * it is in, so a relative one would be another desk for every project. One meant for another system can't be looked up here and stays.
  */
 export function deskPath(typed: string, windows: boolean = process.platform === "win32"): string {
-  return windows === (process.platform === "win32") ? path.resolve(expandHome(typed)) : typed;
+  if (windows !== (process.platform === "win32")) return typed;
+  const dir = expandHome(typed);
+  return path.isAbsolute(dir) ? dir : path.resolve(dir);
 }
 
 /** Settings from the file named by HANDOFF_ENV_FILE, so a mail password need not sit in the MCP client's own config. Real environment values win. */

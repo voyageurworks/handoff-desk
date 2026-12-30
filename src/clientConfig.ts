@@ -13,7 +13,8 @@ import { deskPath } from "./config.js";
 
 export const PACKAGE = "@voyageurworks/handoff-desk";
 
-export type ClientOptions = { dir: string; windows: boolean };
+/** `sync`: the desk must sync through git (a cloud agent), so one that does not is an error instead of a folder nobody reads. */
+export type ClientOptions = { dir: string; windows: boolean; sync?: boolean };
 export type ClientSpec = {
   id: string;
   name: string;
@@ -34,7 +35,7 @@ export type ClientSpec = {
 
 const launch = ({ windows }: ClientOptions) => (windows ? { command: "cmd", args: ["/c", "npx", "-y", PACKAGE] } : { command: "npx", args: ["-y", PACKAGE] });
 const GUARD = "NoDefaultCurrentDirectoryInExePath";
-const environment = ({ dir, windows }: ClientOptions): Record<string, string> => ({ HANDOFF_DIR: dir, ...(windows ? { [GUARD]: "1" } : {}) });
+const environment = ({ dir, windows, sync }: ClientOptions): Record<string, string> => ({ HANDOFF_DIR: dir, ...(sync ? { HANDOFF_SYNC: "git" } : {}), ...(windows ? { [GUARD]: "1" } : {}) });
 const entry = (options: ClientOptions) => ({ ...launch(options), env: environment(options) });
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const under = (key: string) => (options: ClientOptions) => json({ [key]: { handoff: entry(options) } });
@@ -69,9 +70,9 @@ export const gitBashLine = (client: ClientSpec, options: ClientOptions) => `MSYS
 export const settingsLines = (client: ClientSpec, options: ClientOptions): string[] => TYPED.includes(client.id) ? perShell(options.windows, client.render(options).trimEnd(), gitBashLine(client, options)) : client.render(options).trimEnd().split("\n");
 
 /** One handoff-desk command that reads this desk, for each shell. */
-export const withDesk = (dir: string, windows: boolean, command: string): string[] => {
-  const shell = `HANDOFF_DIR="${dir}" npx -y ${PACKAGE} ${command}`;
-  return perShell(windows, windows ? `$env:HANDOFF_DIR = "${dir}"; npx -y ${PACKAGE} ${command}` : shell, shell);
+export const withDesk = (dir: string, windows: boolean, command: string, sync = false): string[] => {
+  const shell = `HANDOFF_DIR="${dir}" ${sync ? "HANDOFF_SYNC=git " : ""}npx -y ${PACKAGE} ${command}`;
+  return perShell(windows, windows ? `$env:HANDOFF_DIR = "${dir}"; ${sync ? '$env:HANDOFF_SYNC = "git"; ' : ""}npx -y ${PACKAGE} ${command}` : shell, shell);
 };
 
 export const CLIENTS: ClientSpec[] = [
@@ -79,15 +80,15 @@ export const CLIENTS: ClientSpec[] = [
     id: "claude-code", name: "Claude Code", evidence: "verified", checkedWithGuard: true, checked: "Claude Code 2.1 on Windows 11 (claude mcp add, then the server connected); macOS and Linux not run.",
     where: "Run this command in a terminal. Verified on Windows (PowerShell, with the quoted double dash and cmd /c); the macOS and Linux form follows Claude Code's documented syntax and was not run here.",
     render: options => options.windows
-      ? `claude mcp add handoff -e HANDOFF_DIR="${options.dir}" -e ${GUARD}=1 '--' cmd /c npx -y '${PACKAGE}'\n`
-      : `claude mcp add handoff -e HANDOFF_DIR="${options.dir}" -- npx -y ${PACKAGE}\n`,
+      ? `claude mcp add handoff -e HANDOFF_DIR="${options.dir}"${options.sync ? " -e HANDOFF_SYNC=git" : ""} -e ${GUARD}=1 '--' cmd /c npx -y '${PACKAGE}'\n`
+      : `claude mcp add handoff -e HANDOFF_DIR="${options.dir}"${options.sync ? " -e HANDOFF_SYNC=git" : ""} -- npx -y ${PACKAGE}\n`,
   },
   {
     id: "openclaw", name: "OpenClaw (the agent that answers notes)", evidence: "documented",
-    where: "Run this command in a terminal on the computer that runs the OpenClaw Gateway, then `openclaw mcp doctor handoff --probe`. OpenClaw runs the server itself, so HANDOFF_DIR must be a folder on THAT computer (for a desk shared with another computer, a clone of the private repository: docs/cloud-agents.md). To expose only the answering tools, add --include 'handoff_pending,handoff_answer,handoff_capabilities'. See docs/openclaw.md.",
+    where: "Run this command in a terminal on the computer that runs the OpenClaw Gateway, then `openclaw mcp doctor handoff --probe`. OpenClaw runs the server itself, so HANDOFF_DIR must be a folder on THAT computer (for a desk shared with another computer, a clone of the private repository: https://github.com/voyageurworks/handoff-desk/blob/main/docs/cloud-agents.md). To expose only the answering tools, add --include 'handoff_pending,handoff_answer,handoff_capabilities'. See https://github.com/voyageurworks/handoff-desk/blob/main/docs/openclaw.md.",
     render: options => {
       const { command, args } = launch(options);
-      return `openclaw mcp add handoff --command ${command} ${args.map(arg => `--arg ${arg.includes("@") ? `'${arg}'` : arg}`).join(" ")} --connect-timeout 60 --timeout 60 --env HANDOFF_DIR="${options.dir}"${options.windows ? ` --env ${GUARD}=1` : ""}\n`;
+      return `openclaw mcp add handoff --command ${command} ${args.map(arg => `--arg ${arg.includes("@") ? `'${arg}'` : arg}`).join(" ")} --connect-timeout 60 --timeout 60 --env HANDOFF_DIR="${options.dir}"${options.sync ? " --env HANDOFF_SYNC=git" : ""}${options.windows ? ` --env ${GUARD}=1` : ""}\n`;
     },
   },
   { id: "claude-desktop", name: "Claude Desktop", evidence: "documented", where: "claude_desktop_config.json (Settings, Developer, Edit Config). Local servers only; restart the app.", render: under("mcpServers") },
@@ -147,7 +148,7 @@ export const CLIENTS: ClientSpec[] = [
   },
   {
     id: "jetbrains", name: "JetBrains AI Assistant", evidence: "documented",
-    where: "Settings, Tools, AI Assistant, Model Context Protocol (MCP), Add, then paste this JSON as the configuration and pick the server level (global or this project). JetBrains' documentation shows command and args; env is the common MCP key and is included so the desk folder reaches the server, so check the server starts and use handoff-desk doctor if it does not.",
+    where: "Settings, Tools, AI Assistant, Model Context Protocol (MCP), Add, then paste this JSON as the configuration and pick the server level (global or this project). JetBrains' documentation shows command and args; env is the common MCP key and is included so the desk folder reaches the server, so check the server starts and use npx -y @voyageurworks/handoff-desk doctor if it does not.",
     render: under("mcpServers"),
   },
   {
@@ -179,7 +180,7 @@ export function renderClientConfig(id: string, options: ClientOptions): string |
   return CLIENTS.find(client => client.id === id)?.render(options);
 }
 
-const USAGE = "Usage: handoff-desk config --client <name> [--dir <desk folder>] [--windows]\n       handoff-desk config --list";
+const USAGE = `Usage: npx -y ${PACKAGE} config --client <name> [--dir <desk folder>] [--windows]\n       npx -y ${PACKAGE} config --list`;
 
 /** The `config` command, pure so it can be tested: what to print on stdout, what on stderr, and the exit code. */
 export function configCommand(args: string[], platform: string = process.platform, defaultDir = "~/handoff"): { out?: string; err?: string; code: number } {

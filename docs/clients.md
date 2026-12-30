@@ -4,19 +4,19 @@
 
 | Setting | Value |
 | --- | --- |
-| Command | `node` |
-| Arguments | the absolute path to `dist/main.js` in your clone (for example `/home/you/handoff-desk/dist/main.js`; on Windows write `C:/Users/you/handoff-desk/dist/main.js` with forward slashes) |
-| Environment | `HANDOFF_DIR`, the desk folder (see [the settings table](../README.md#settings) for the rest) |
+| Command | `npx` |
+| Arguments | `-y`, `@voyageurworks/handoff-desk` |
+| Environment | `HANDOFF_DIR`, the full path of the desk folder (see [the settings table](../README.md#settings) for the rest) |
 
-**Shortcut:** `npx -y @voyageurworks/handoff-desk config --client <name>` prints the block for your client with the right key and the Windows form (`--list` shows the clients and whether each form was verified or only follows the client's documentation). The table below is the same thing for a clone.
+**On Windows** the command is `cmd` with `/c`, `npx`, `-y`, `@voyageurworks/handoff-desk`, and the environment also gets `NoDefaultCurrentDirectoryInExePath=1`. The examples below show the macOS and Linux form; `npx -y @voyageurworks/handoff-desk config --client <name> --dir "<desk folder>"` prints the block for your client and your system, with the right key (`--list` shows the clients and whether each form was verified or only follows the client's documentation).
 
-Build first (`npm install && npm run build`, or the pnpm equivalent) and create the desk (`node dist/main.js init <desk folder>`). Restart the client after changing its config. The formats below were checked in October 2026; if your client's version differs, its own MCP documentation wins.
+Create the desk first (`npx -y @voyageurworks/handoff-desk init "<desk folder>"`), and restart the client after changing its config. The formats below were checked in October 2026; if your client's version differs, its own MCP documentation wins.
 
 Keep secrets such as the mail app password out of these files: use `HANDOFF_ENV_FILE` or `HANDOFF_MAIL_PASSWORD_COMMAND` ([keeping-secrets.md](keeping-secrets.md)).
 
 ## Claude Code, Cursor and Codex in one line each
 
-No clone needed: these use the published package. On Windows put `cmd /c` in front of `npx` and add the variable `NoDefaultCurrentDirectoryInExePath=1` next to `HANDOFF_DIR`: without it Windows would run an `npx.cmd` that lies in the folder the client was started in. `config --client <name>` prints the exact form. Restart or reload the client afterwards.
+No clone needed: these use the published package. On Windows put `cmd /c` in front of `npx` and add the variable `NoDefaultCurrentDirectoryInExePath=1` next to `HANDOFF_DIR`: without it Windows would run an `npx.cmd` that lies in the folder the client was started in. `config --client <name>` prints the exact form, and for Git Bash a line of its own. Restart or reload the client afterwards.
 
 | Client | Command |
 | --- | --- |
@@ -29,13 +29,19 @@ All three then do the same thing. Ask the assistant: "Hand this to my agent as a
 ## Claude Code
 
 ```sh
-claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" -- node /absolute/path/to/handoff-desk/dist/main.js
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" -- npx -y @voyageurworks/handoff-desk
 ```
 
-In Windows PowerShell 5.1 write the double dash in quotes, because PowerShell drops a bare `--`:
+In Windows PowerShell write the double dash in quotes (PowerShell 5.1 drops a bare `--`) and run `npx` through `cmd /c`:
 
 ```powershell
-claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" '--' node C:/absolute/path/to/handoff-desk/dist/main.js
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
+```
+
+In Git Bash on Windows (it turns `/c` into `C:/` unless the variable in front stops it):
+
+```sh
+MSYS_NO_PATHCONV=1 claude mcp add handoff -e HANDOFF_DIR="~/handoff" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
 ```
 
 Check with `claude mcp list`. Remove with `claude mcp remove handoff`. Add `--scope user` to make it available in every project.
@@ -48,8 +54,8 @@ Add to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
 {
   "mcpServers": {
     "handoff": {
-      "command": "node",
-      "args": ["/absolute/path/to/handoff-desk/dist/main.js"],
+      "command": "npx",
+      "args": ["-y", "@voyageurworks/handoff-desk"],
       "env": { "HANDOFF_DIR": "/absolute/path/to/your/desk" }
     }
   }
@@ -65,8 +71,8 @@ Add to `.vscode/mcp.json` in your workspace (or use the "MCP: Open User Configur
   "servers": {
     "handoff": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/absolute/path/to/handoff-desk/dist/main.js"],
+      "command": "npx",
+      "args": ["-y", "@voyageurworks/handoff-desk"],
       "env": { "HANDOFF_DIR": "/absolute/path/to/your/desk" }
     }
   }
@@ -78,15 +84,15 @@ Add to `.vscode/mcp.json` in your workspace (or use the "MCP: Open User Configur
 With the Codex CLI:
 
 ```sh
-codex mcp add handoff --env HANDOFF_DIR=/absolute/path/to/your/desk -- node /absolute/path/to/handoff-desk/dist/main.js
+codex mcp add handoff --env HANDOFF_DIR=/absolute/path/to/your/desk -- npx -y @voyageurworks/handoff-desk
 ```
 
 In Windows PowerShell 5.1 write the double dash in quotes (`'--'`), as for Claude Code above. Or edit `~/.codex/config.toml` (the CLI and the IDE extension share it):
 
 ```toml
 [mcp_servers.handoff]
-command = "node"
-args = ["/absolute/path/to/handoff-desk/dist/main.js"]
+command = "npx"
+args = ["-y", "@voyageurworks/handoff-desk"]
 
 [mcp_servers.handoff.env]
 HANDOFF_DIR = "/absolute/path/to/your/desk"
@@ -109,8 +115,8 @@ Add to `claude_desktop_config.json` (Settings, Developer, Edit Config):
 {
   "mcpServers": {
     "handoff": {
-      "command": "node",
-      "args": ["/absolute/path/to/handoff-desk/dist/main.js"],
+      "command": "npx",
+      "args": ["-y", "@voyageurworks/handoff-desk"],
       "env": { "HANDOFF_DIR": "/absolute/path/to/your/desk" }
     }
   }
@@ -167,7 +173,7 @@ These four are outside the supported set for now. The generator still prints a b
 
 ### `install`: let handoff-desk edit the file
 
-`handoff-desk install --client <name>` adds the handoff entry to the client's own settings file. It is careful because it changes a file outside this project:
+`npx -y @voyageurworks/handoff-desk install --client <name>` adds the handoff entry to the client's own settings file. It is careful because it changes a file outside this project:
 
 - **Dry run by default.** It prints the file it would change and only the handoff entry, never the rest of the file. `--write` makes the change.
 - It adds one entry and leaves the rest of the file as it was (other servers, other settings, the indentation and the line endings), makes a timestamped backup first (never over an earlier one), and writes through a temporary file. On macOS and Linux the file and its backup keep the file's permissions.
@@ -177,7 +183,11 @@ These four are outside the supported set for now. The generator still prints a b
 
 ### Check your setup
 
-`handoff-desk doctor` checks Node, the desk folder, `handoff.md`, git, and the email, Telegram and Slack settings, and says what to fix. It never prints a secret and never runs a `*_COMMAND` setting. `doctor --client cursor` reads the handoff entry's settings from that client's file (a terminal does not have the settings a client passes), and `doctor --ping` sends one clearly labelled test message to Telegram and Slack.
+`npx -y @voyageurworks/handoff-desk doctor` checks Node, the desk folder, `handoff.md`, git, and the email, Telegram and Slack settings, and says what to fix. It never prints a secret and never runs a `*_COMMAND` setting. `doctor --client cursor` reads the handoff entry's settings from that client's file (a terminal does not have the settings a client passes), and `doctor --ping` sends one clearly labelled test message to Telegram and Slack.
+
+## Running from a clone (contributors)
+
+Build it (`npm install && npm run build`, or `pnpm install && pnpm build`), then use `node` as the command and the absolute path to `dist/main.js` as the only argument, on every system (on Windows with forward slashes: `C:/Users/you/handoff-desk/dist/main.js`). A relative path breaks when the client starts from another folder.
 
 ## Check that it works
 

@@ -2,7 +2,7 @@ import { access, constants, readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { capabilitiesIn } from "./capabilities.js";
-import { CLIENTS } from "./clientConfig.js";
+import { CLIENTS, PACKAGE } from "./clientConfig.js";
 import { loadConfig, syncEnv } from "./config.js";
 import { assertInside, readInside } from "./inside.js";
 import { clientEnv } from "./install.js";
@@ -57,7 +57,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   const config = loadConfig(env);
 
   const folder = await stat(config.dir).catch(() => null);
-  if (!folder) add("Desk folder", "warn", `${config.dir} does not exist yet; handoff-desk init creates it (the server also creates it on first use).`);
+  if (!folder) add("Desk folder", "warn", `${config.dir} does not exist yet; npx -y ${PACKAGE} init creates it (the server also creates it on first use).`);
   else if (!folder.isDirectory()) add("Desk folder", "fail", `${config.dir} is not a folder.`);
   else if (await access(config.dir, constants.W_OK).then(() => false, () => true)) add("Desk folder", "fail", `${config.dir} is not writable.`);
   else add("Desk folder", "ok", config.dir);
@@ -67,7 +67,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
     const present = await access(path.join(config.dir, "handoff.md"), constants.R_OK).then(() => true, () => false);
     const capabilities = present ? await capabilitiesIn(config.dir).catch((error: unknown) => error as Error) : null;
     if (capabilities instanceof Error) add("handoff.md", "warn", capabilities.message);
-    else if (!capabilities) add("handoff.md", "warn", "Missing or unreadable; handoff-desk init creates a template to edit.");
+    else if (!capabilities) add("handoff.md", "warn", `Missing or unreadable; npx -y ${PACKAGE} init creates a template to edit.`);
     else if (capabilities.unedited) add("handoff.md", "warn", "Still the template; fill it in so the agent knows what it may do alone.");
     else if (capabilities.unreadable.length) add("handoff.md", "warn", `Nothing found under: ${capabilities.unreadable.join(", ")}. The agent gets no rules from an empty or missing section.`);
     else add("handoff.md", "ok", "Edited.");
@@ -100,7 +100,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
         const found = await detectSync(config.dir, syncEnv(config, env)).catch(error => error as Error);
         if (found instanceof Error) add("Desk sync", "fail", found.message);
         else if (found) add("Desk sync", "ok", "The desk is a git work tree with an upstream: notes are committed and pushed.");
-        else add("Desk sync", "info", "The desk is a plain local folder (not a git work tree with an upstream branch). Fine for an agent on this computer; a cloud agent needs a private git repository (docs/cloud-agents.md).");
+        else add("Desk sync", "info", "The desk is a plain local folder (not a git work tree with an upstream branch). Fine for an agent on this computer; a cloud agent needs a private git repository (https://github.com/voyageurworks/handoff-desk/blob/main/docs/cloud-agents.md).");
       }
     } else add("Git sync", config.sync === "git" ? "fail" : "warn", "git was not found, so the desk cannot sync.");
   }
@@ -134,7 +134,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
 
   const w = config.wake;
   if (!w) {
-    add("OpenClaw wake", "info", "Not set (optional; for an OpenClaw agent, see docs/openclaw.md).");
+    add("OpenClaw wake", "info", "Not set (optional; for an OpenClaw agent, see https://github.com/voyageurworks/handoff-desk/blob/main/docs/openclaw.md).");
   } else {
     const missing = [!w.url && "HANDOFF_OPENCLAW_WAKE_URL", !w.token && !w.tokenCommand && "HANDOFF_OPENCLAW_HOOK_TOKEN (or HANDOFF_OPENCLAW_HOOK_TOKEN_COMMAND)"].filter(Boolean);
     if (missing.length) add("OpenClaw wake", "warn", `Incomplete, missing ${missing.join(" and ")}.`);
