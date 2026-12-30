@@ -53,6 +53,25 @@ const serverTables = (options: ClientOptions) => {
   return `[mcp_servers.handoff]\ncommand = ${toml(command)}\nargs = [${args.map(toml).join(", ")}]\n\n[mcp_servers.handoff.env]\n${environmentLines(options, (name, value) => `${name} = ${toml(value)}\n`).join("")}`;
 };
 
+/** The clients whose settings are a command to type, not a block for a file. */
+const TYPED = ["claude-code", "openclaw"];
+
+/** The two Windows shells need different lines; every other system takes one. */
+export const perShell = (windows: boolean, line: string, gitBash: string): string[] => windows ? ["In PowerShell:", `  ${line}`, "In Git Bash:", `  ${gitBash}`] : [line];
+export const NPX_CMD_TIP = "If PowerShell says that running scripts is disabled on this system, type npx.cmd instead of npx (and claude.cmd instead of claude).";
+
+/** Git Bash turns an argument that is just /c into C:/ before the program sees it, and the client then stores a server that can't start. This variable stops that for one line. */
+export const gitBashLine = (client: ClientSpec, options: ClientOptions) => `MSYS_NO_PATHCONV=1 ${client.render({ ...options, dir: options.dir.replaceAll("\\", "/") }).trimEnd()}`;
+
+/** The client's settings as setup prints them: one block, or one line for each Windows shell. */
+export const settingsLines = (client: ClientSpec, options: ClientOptions): string[] => TYPED.includes(client.id) ? perShell(options.windows, client.render(options).trimEnd(), gitBashLine(client, options)) : client.render(options).trimEnd().split("\n");
+
+/** One handoff-desk command that reads this desk, for each shell. */
+export const withDesk = (dir: string, windows: boolean, command: string): string[] => {
+  const shell = `HANDOFF_DIR="${dir}" npx -y ${PACKAGE} ${command}`;
+  return perShell(windows, windows ? `$env:HANDOFF_DIR = "${dir}"; npx -y ${PACKAGE} ${command}` : shell, shell);
+};
+
 export const CLIENTS: ClientSpec[] = [
   {
     id: "claude-code", name: "Claude Code", evidence: "verified", checkedWithGuard: true, checked: "Claude Code 2.1 on Windows 11 (claude mcp add, then the server connected); macOS and Linux not run.",
@@ -173,5 +192,6 @@ export function configCommand(args: string[], platform: string = process.platfor
   if (!client) return { err: `Unknown client "${id}". Choose one of: ${CLIENTS.map(candidate => candidate.id).join(", ")}.`, code: 1 };
   const options = { dir: value("--dir") ?? "~/handoff", windows: args.includes("--windows") || platform === "win32" };
   const checked = client.checked ? `\nChecked: ${client.checked}${options.windows && !client.checkedWithGuard ? ` That was before the ${GUARD} line was added.` : ""}` : "";
-  return { out: client.render(options), err: `${client.name} [${client.evidence}]: ${client.where}${checked}\nThe first start downloads the package; if the client reports a timeout, run \`npx -y ${PACKAGE} config --list\` once and restart the client.`, code: 0 };
+  const shells = options.windows && TYPED.includes(client.id) ? `\nThe line above is for PowerShell. In Git Bash use this one:\n  ${gitBashLine(client, options)}` : "";
+  return { out: client.render(options), err: `${client.name} [${client.evidence}]: ${client.where}${checked}${shells}\nThe first start downloads the package; if the client reports a timeout, run \`npx -y ${PACKAGE} config --list\` once and restart the client.`, code: 0 };
 }

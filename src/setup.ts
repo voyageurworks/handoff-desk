@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline/promises";
-import { CLIENTS, PACKAGE } from "./clientConfig.js";
+import { CLIENTS, NPX_CMD_TIP, PACKAGE, settingsLines, withDesk } from "./clientConfig.js";
 import { initDesk } from "./init.js";
 
 /**
@@ -28,7 +28,7 @@ export const SETUP_PROMPT = `Please set up handoff-desk (an MCP server that lets
 1. Run: npx -y ${PACKAGE} setup --help
 2. Ask me which assistant sends the notes, who answers them (an agent on this computer, OpenClaw, or a cloud agent) and where the desk folder should be (default ~/handoff).
 3. Run the setup command with those answers, for example: npx -y ${PACKAGE} setup --client claude-code --agent local --dir <folder>
-4. Run each step it prints that is safe to run, one at a time. Do not change my other settings, and do not ask me for passwords, tokens or codes: if a step needs one, tell me exactly what to do and wait.
+4. Run each step it prints that is safe to run, one at a time. On Windows some steps have two lines: use the one for the shell you run commands in (PowerShell or Git Bash). Do not change my other settings, and do not ask me for passwords, tokens or codes: if a step needs one, tell me exactly what to do and wait.
 5. Run the check it prints (doctor) and tell me in plain words what passed, what needs my attention, and what I should say to try it.`;
 
 const USAGE = `Usage: handoff-desk setup [--client <name>] [--agent local|openclaw|cloud] [--dir <desk folder>] [--prompt]
@@ -45,16 +45,15 @@ export function setupSteps(choice: SetupChoice): string {
   if (!client) throw new Error(`Unknown client "${choice.client}". Choose one of: ${CLIENTS.map(candidate => candidate.id).join(", ")}.`);
   const dir = show(choice.dir, choice.windows);
   const options = { dir, windows: choice.windows };
-  const check = choice.windows ? `$env:HANDOFF_DIR = "${dir}"; npx -y ${PACKAGE} doctor` : `HANDOFF_DIR="${dir}" npx -y ${PACKAGE} doctor`;
   const indent = (text: string) => text.trimEnd().split("\n").map(line => `     ${line}`).join("\n");
   const steps: string[] = [
     `Edit ${dir}/handoff.md: what your agent may do alone, must ask first, and must never do.`,
     `Warm up the download once (the first start can take 15 seconds or more, and clients give up sooner):\n${indent(`npx -y ${PACKAGE} --version`)}`,
-    `Add handoff-desk to ${client.name}. ${client.where}\n${indent(client.render(options))}`,
+    `Add handoff-desk to ${client.name}. ${client.where}\n${indent(settingsLines(client, options).join("\n"))}`,
   ];
   if (choice.agent === "openclaw") {
     const openclaw = CLIENTS.find(candidate => candidate.id === "openclaw")!;
-    if (choice.client !== "openclaw") steps.push(`Add it to OpenClaw too, on the computer that runs the OpenClaw Gateway (OpenClaw starts its own copy, so the folder must be the same one):\n${indent(openclaw.render(options))}\n     then: openclaw mcp doctor handoff --probe`);
+    if (choice.client !== "openclaw") steps.push(`Add it to OpenClaw too, on the computer that runs the OpenClaw Gateway (OpenClaw starts its own copy, so the folder must be the same one):\n${indent(settingsLines(openclaw, options).join("\n"))}\n     then: openclaw mcp doctor handoff --probe`);
     steps.push(`Paste this into the AGENTS.md of the OpenClaw workspace:\n${indent(STANDING_ORDERS)}`);
     steps.push("Tell OpenClaw a note is waiting: either a scheduled check (an OpenClaw automation that runs \"Check the handoff desk\"), or the wake call (docs/openclaw.md, section \"Set it up\", step 4).");
   } else if (choice.agent === "cloud") {
@@ -62,9 +61,9 @@ export function setupSteps(choice: SetupChoice): string {
   } else {
     steps.push(`Give your agent the rules in docs/agent-contract.md (a ready-made instruction file); it reads ${dir}/Desk/ and answers under "## Reply".`);
   }
-  steps.push(`Check the setup:\n${indent(check)}`);
+  steps.push(`Check the setup:\n${indent(withDesk(dir, choice.windows, "doctor").join("\n"))}`);
   steps.push("Start a new session in your assistant and say: Hand this to my agent as a question: reply with pong.");
-  return `Setup for ${client.name}, answered by ${AGENTS.find(agent => agent.id === choice.agent)!.name.replace(/ \(.*\)$/, "")}\nDesk folder: ${dir}\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join("\n\n")}`;
+  return `Setup for ${client.name}, answered by ${AGENTS.find(agent => agent.id === choice.agent)!.name.replace(/ \(.*\)$/, "")}\nDesk folder: ${dir}\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join("\n\n")}${choice.windows ? `\n\n${NPX_CMD_TIP}` : ""}`;
 }
 
 type Io = { ask?: (question: string) => Promise<string>; interactive?: boolean; platform?: string; defaultDir: string };

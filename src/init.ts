@@ -1,6 +1,7 @@
 import { appendFile, constants, copyFile, mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLIENTS, NPX_CMD_TIP, PACKAGE, settingsLines, withDesk } from "./clientConfig.js";
 import { assertInside } from "./inside.js";
 
 const TEMPLATE = fileURLToPath(new URL("../templates/handoff.md", import.meta.url));
@@ -47,24 +48,26 @@ export async function initDesk(dir: string, options: { inboxDir?: string } = {})
 }
 
 /**
- * What to do after `init`, with the real folder filled in: the exact command to add the server to Claude Code (the Windows
- * form quotes the double dash and runs npx through cmd, as PowerShell 5.1 needs, and keeps cmd from running an npx.cmd out of the current folder), the check, and the other clients.
+ * What to do after `init`, with the real folder filled in: the exact command to add the server to Claude Code (the Windows forms quote the
+ * double dash and run npx through cmd, as PowerShell 5.1 needs, and keep cmd from running an npx.cmd out of the current folder), the check, a
+ * try-out with the stand-in and how to clean up. The README quick start gives the same commands; a test keeps them equal.
  */
 export function nextSteps(dir: string, windows: boolean): string {
   const shown = windows ? dir.split(path.sep).join("/") : dir;
-  const add = windows
-    ? `claude mcp add handoff -e HANDOFF_DIR="${shown}" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'`
-    : `claude mcp add handoff -e HANDOFF_DIR="${shown}" -- npx -y @voyageurworks/handoff-desk`;
+  const block = (lines: string[]) => lines.map(line => `       ${line}`);
   return [
     "Next steps:",
     `  1. Edit ${shown}/handoff.md: what your agent may do alone, must ask first, and must never do.`,
-    "  2. Add the server to Claude Code (other clients, including OpenClaw: npx -y @voyageurworks/handoff-desk config --list):",
-    `       ${add}`,
+    `  2. Add the server to Claude Code (other clients, including OpenClaw: npx -y ${PACKAGE} config --list):`,
+    ...block(settingsLines(CLIENTS.find(client => client.id === "claude-code")!, { dir: shown, windows })),
     "  3. Check the setup (doctor reads this terminal's settings, so it needs the folder too):",
-    windows
-      ? `       $env:HANDOFF_DIR = "${shown}"; npx -y @voyageurworks/handoff-desk doctor`
-      : `       HANDOFF_DIR="${shown}" npx -y @voyageurworks/handoff-desk doctor`,
-    "  4. Start a new Claude Code session and say: Hand this to my agent as a question: reply with pong.",
-    "Tip: run `npx -y @voyageurworks/handoff-desk --version` once before step 2, so the first start is quick (a cold download takes about 15 seconds and clients give up sooner).",
+    ...block(withDesk(shown, windows, "doctor")),
+    "  4. No agent yet? Start the stand-in in a second terminal and leave it running. It answers every waiting note with a fixed line:",
+    ...block(withDesk(shown, windows, "stand-in")),
+    "  5. Start a new Claude Code session and say: Hand this to my agent as a question: reply with pong.",
+    "  6. After a try-out, clean up: stop the stand-in (Ctrl+C), delete the desk folder if you don't need it, and remove the server:",
+    "       claude mcp remove handoff",
+    `Tip: run \`npx -y ${PACKAGE} --version\` once before step 2, so the first start is quick (a cold download takes about 15 seconds and clients give up sooner).`,
+    ...(windows ? [NPX_CMD_TIP] : []),
   ].join("\n");
 }

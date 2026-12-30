@@ -80,19 +80,27 @@ You need [Node.js](https://nodejs.org) 22 or newer (this includes npm) and git. 
 npx -y @voyageurworks/handoff-desk init ~/handoff-demo
 ```
 
+If Windows PowerShell answers that `npx.ps1` cannot be loaded because running scripts is disabled, type `npx.cmd` instead of `npx` here and in every step below (and `claude.cmd` instead of `claude` if that is refused too).
+
 **2. Add the server to Claude Code** (other clients: [docs/clients.md](docs/clients.md)). On macOS and Linux:
 
 ```sh
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -- npx -y @voyageurworks/handoff-desk
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" -- npx -y @voyageurworks/handoff-desk
 ```
 
 On **Windows PowerShell**, run `npx` through `cmd /c` and write the double dash in quotes (PowerShell 5.1 drops a bare `--`, and `claude` then reports `missing required argument 'commandOrUrl'`). The second `-e` keeps Windows from running an `npx.cmd` that lies in the folder you start Claude Code in:
 
 ```powershell
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
 ```
 
-**3. Start the stand-in agent** in a second terminal and leave it running. It answers every waiting item with a fixed line. In macOS or Linux shells:
+In **Git Bash** on Windows, use this line instead. Git Bash turns `/c` into `C:/`, which registers a server that cannot start; the variable in front stops that:
+
+```sh
+MSYS_NO_PATHCONV=1 claude mcp add handoff -e HANDOFF_DIR="~/handoff-demo" -e NoDefaultCurrentDirectoryInExePath=1 '--' cmd /c npx -y '@voyageurworks/handoff-desk'
+```
+
+**3. Start the stand-in agent** in a second terminal and leave it running. It answers every waiting item with a fixed line. In macOS or Linux shells, and in Git Bash:
 
 ```sh
 HANDOFF_DIR="$HOME/handoff-demo" npx -y @voyageurworks/handoff-desk stand-in
@@ -101,13 +109,16 @@ HANDOFF_DIR="$HOME/handoff-demo" npx -y @voyageurworks/handoff-desk stand-in
 In Windows PowerShell:
 
 ```powershell
-$env:HANDOFF_DIR = "$HOME/handoff-demo"
-npx -y @voyageurworks/handoff-desk stand-in
+$env:HANDOFF_DIR = "$HOME/handoff-demo"; npx -y @voyageurworks/handoff-desk stand-in
 ```
 
-**4. Try it.** Start a new Claude Code session (servers load at startup) and say: **"Hand this to my agent as a question using the handoff-demo tools: reply with pong."** Claude calls `handoff_send`, then `handoff_wait`, and shows the stand-in's reply: `Stand-in agent received: ...`. It is always that line, not "pong", and seeing it means the round trip works. Open `~/handoff-demo/Desk/` to see the note flip from `status: waiting` to `status: done`.
+**4. Try it.** Start a new Claude Code session (servers load at startup) and say: **"Hand this to my agent as a question using the handoff tools: reply with pong."** Claude calls `handoff_send`, then `handoff_wait`, and shows the stand-in's reply: `Stand-in agent received: ...`. It is always that line, not "pong", and seeing it means the round trip works. Open `~/handoff-demo/Desk/` to see the note flip from `status: waiting` to `status: done`.
 
-**5. Clean up.** Stop the stand-in (Ctrl+C) and run `claude mcp remove handoff-demo`. Delete `~/handoff-demo` if you like.
+**5. Clean up.** Stop the stand-in (Ctrl+C), delete `~/handoff-demo` if you like, and remove the server:
+
+```sh
+claude mcp remove handoff
+```
 
 `init` prints these commands again with your real folder filled in, and `npx -y @voyageurworks/handoff-desk --help` lists every command. Something not working? Run `npx -y @voyageurworks/handoff-desk doctor`, then see [docs/troubleshooting.md](docs/troubleshooting.md).
 
@@ -138,13 +149,13 @@ node dist/main.js init ~/handoff-demo
 **3. Add the server to Claude Code** (other clients: [docs/clients.md](docs/clients.md)). Use the absolute path to `dist/main.js` (on Windows with forward slashes, for example `C:/Users/you/handoff-desk/dist/main.js`):
 
 ```sh
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" -- node /absolute/path/to/handoff-desk/dist/main.js
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" -- node /absolute/path/to/handoff-desk/dist/main.js
 ```
 
 In **Windows PowerShell 5.1**, write the double dash in quotes. PowerShell drops a bare `--`, and `claude` then reports `missing required argument 'commandOrUrl'`:
 
 ```powershell
-claude mcp add handoff-demo -e HANDOFF_DIR="$HOME/handoff-demo" '--' node C:/absolute/path/to/handoff-desk/dist/main.js
+claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff-demo" '--' node C:/absolute/path/to/handoff-desk/dist/main.js
 ```
 
 **4. Start the stand-in agent** in a second terminal and leave it running. It answers every waiting item with a fixed line. In macOS or Linux shells:

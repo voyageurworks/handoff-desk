@@ -25,6 +25,14 @@ Codex asks before calling a tool that is not read-only, and a non-interactive `c
 
 You are probably in Windows PowerShell 5.1, which drops a bare `--`. Write it in quotes: `claude mcp add handoff -e HANDOFF_DIR="$HOME/handoff" '--' node C:/path/to/handoff-desk/dist/main.js`. On macOS and Linux shells the bare `--` is fine.
 
+## PowerShell says `npx.ps1` cannot be loaded
+
+"Running scripts is disabled on this system" is the stock Windows script policy. Type `npx.cmd` instead of `npx`; nothing else in the command changes, and no setting has to be changed. If `claude` is refused the same way, type `claude.cmd`.
+
+## Added from Git Bash, the server does not connect
+
+`claude mcp list` then shows `cmd C:/ npx ...`: Git Bash turned `/c` into `C:/`. Remove the server (`claude mcp remove handoff`) and add it again with `MSYS_NO_PATHCONV=1` in front of the same line, and with the folder written as `C:/Users/you/handoff` or `~/handoff` in quotes. `npx -y @voyageurworks/handoff-desk config --client claude-code` prints both lines.
+
 ## A folder named `~` appeared
 
 PowerShell, Command Prompt and JSON client configs do not expand a leading `~`. `handoff-desk` expands it itself in `HANDOFF_DIR`, `HANDOFF_MAIL_DIR`, `HANDOFF_ENV_FILE` and the `init` argument, so a stray `~` folder usually came from another tool. Delete it and use an absolute path there.
