@@ -114,7 +114,7 @@ export async function setupCommand(args: string[], io: Io): Promise<{ out: strin
   if (made instanceof Error) return { out: made.message, code: 1 };
   const { created, kept } = made;
   // The server syncs such a desk by itself, and a push takes every waiting commit of the repository along.
-  const pushed = agent === "local" && await detectSync(dir, {}).then(Boolean, () => false);
+  const pushed = agent !== "cloud" && await detectSync(dir, {}).then(Boolean, () => false);
   const warning = pushed ? "\n\nNote: this folder is inside a git repository with a remote. Every note commits and pushes, and the push takes your other unpushed commits along. To keep notes on this computer, choose a folder outside the repository, or add HANDOFF_SYNC=off next to HANDOFF_DIR in the settings below." : "";
   const header = `Desk folder: ${show(dir, windows)}\nCreated: ${created.join(", ") || "nothing"}\nKept as it was: ${kept.join(", ") || "nothing"}`;
   return { out: `${header}${warning}\n\n${setupSteps({ client, agent, dir, windows, cloned })}`, code: 0 };

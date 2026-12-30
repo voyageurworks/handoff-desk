@@ -76,6 +76,8 @@ describe("the setup command", () => {
     expect(inside.code).toBe(0);
     expect(inside.out).toContain("HANDOFF_SYNC=off");
     expect(inside.out).toMatch(/commits and pushes/);
+    const openclaw = await setupCommand(["--agent", "openclaw", "--dir", path.join(project, "desk")], { defaultDir: base });
+    expect(openclaw.out).toContain("HANDOFF_SYNC=off");
     const outside = await setupCommand(["--agent", "local", "--dir", path.join(base, "desk")], { defaultDir: base });
     expect(outside.out).not.toContain("HANDOFF_SYNC=off");
   });
