@@ -35,6 +35,10 @@ Good to know: the registry only accepts a version that is already on npm, a publ
 2. Create a GitHub release whose tag is `v` plus the version (for example `v1.0.1`).
 3. Open the `Release` run in the Actions tab, check that it is the version you meant, and approve the `npm-publish` deployment.
 
+## The one-click bundle for Claude Desktop
+
+`node scripts/build-mcpb.mjs <version>` makes `handoff-desk-<version>.mcpb` from the version on npm. Try it in Claude Desktop (Settings, Extensions, or a double-click on the file) before you attach it to a release: the script checks the manifest, not the app.
+
 ## Check before publishing
 
 `npm pack --dry-run` lists exactly what goes into the package.
