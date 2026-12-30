@@ -78,7 +78,7 @@ export const withDesk = (dir: string, windows: boolean, command: string, sync = 
 export const CLIENTS: ClientSpec[] = [
   {
     id: "claude-code", name: "Claude Code", evidence: "verified", checkedWithGuard: true, checked: "Claude Code 2.1 on Windows 11 (claude mcp add, then the server connected); macOS and Linux not run.",
-    where: "Run this command in a terminal. Verified on Windows (PowerShell, with the quoted double dash and cmd /c); the macOS and Linux form follows Claude Code's documented syntax and was not run here.",
+    where: "Run this command in a terminal, in the project you want it for. For all your projects, put `--scope user` after `claude mcp add`. Verified on Windows (PowerShell, with the quoted double dash and cmd /c); the macOS and Linux form follows Claude Code's documented syntax and was not run here.",
     render: options => options.windows
       ? `claude mcp add handoff -e HANDOFF_DIR="${options.dir}"${options.sync ? " -e HANDOFF_SYNC=git" : ""} -e ${GUARD}=1 '--' cmd /c npx -y '${PACKAGE}'\n`
       : `claude mcp add handoff -e HANDOFF_DIR="${options.dir}"${options.sync ? " -e HANDOFF_SYNC=git" : ""} -- npx -y ${PACKAGE}\n`,

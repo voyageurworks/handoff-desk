@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -62,6 +63,25 @@ describe("the setup command", () => {
     const dir = await fresh();
     const result = await setupCommand([], { defaultDir: dir, platform: "linux" });
     expect(result.out).toContain("Setup for Claude Code, answered by An agent on this computer");
+  });
+  it("warns that a desk for a local agent inside a repository with a remote is pushed, and says how to stop it", async () => {
+    const base = await fresh();
+    const run = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, stdio: "pipe" });
+    run(base, "init", "--quiet", "--bare", "remote.git");
+    run(base, "clone", "--quiet", "remote.git", "project");
+    const project = path.join(base, "project");
+    run(project, "commit", "--quiet", "--allow-empty", "-m", "first");
+    run(project, "push", "--quiet", "-u", "origin", "HEAD");
+    const inside = await setupCommand(["--agent", "local", "--dir", path.join(project, "desk")], { defaultDir: base });
+    expect(inside.code).toBe(0);
+    expect(inside.out).toContain("HANDOFF_SYNC=off");
+    expect(inside.out).toMatch(/commits and pushes/);
+    const outside = await setupCommand(["--agent", "local", "--dir", path.join(base, "desk")], { defaultDir: base });
+    expect(outside.out).not.toContain("HANDOFF_SYNC=off");
+  });
+  it("says that the Claude Code command covers one project, and how to cover all", async () => {
+    const result = await setupCommand(["--client", "claude-code"], { defaultDir: await fresh() });
+    expect(result.out).toContain("--scope user");
   });
   it("says what is wrong for an unknown client or agent, and creates nothing", async () => {
     const dir = path.join(await fresh(), "never");
