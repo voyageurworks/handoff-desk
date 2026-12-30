@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.2.9 (2026-12-30)
 
-- **`setup` warns when the notes would be pushed.** A desk for an agent on the same computer, made inside a repository with a remote, syncs by itself, and that push takes your other unpushed commits along. Setup now says so and how to turn it off.
+- **`setup` warns when the notes would be pushed.** A desk for an agent on the same computer (OpenClaw too), made inside a repository whose branch follows a remote one, syncs by itself, and that push takes your other unpushed commits along. Setup now says so and how to turn it off.
 - **The Claude Code step says that it covers one project**, and that `--scope user` covers all of them.
 - **The first note into a new desk is no longer refused with "is a link that leads nowhere".** It happened now and then when the folder around the desk did not exist yet either.
+- **Mail doorbell: the mail library is now nodemailer 11, which refuses a malformed address instead of repairing it.** `HANDOFF_MAIL_USER` and `HANDOFF_MAIL_TO` must be plain addresses such as `you@example.com`, without quotes around them. In a list, an address that is not valid is skipped.
 
 ## 1.2.8 (2026-12-30)
 
