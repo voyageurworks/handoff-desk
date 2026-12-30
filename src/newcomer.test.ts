@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -104,7 +104,8 @@ describe("config and install write the desk the person just made", () => {
 
 describe("a relative desk folder", () => {
   it("is written as a full path by init, setup, config and install", async () => {
-    const cwd = await temp("project");
+    // The temp folder of macOS is a link (/var is /private/var), and a program started there sees the real path.
+    const cwd = realpathSync(await temp("project"));
     const full = path.join(cwd, "desk");
     const shown = full.replaceAll("\\", "/");
     expect((await program(["init", "desk"], { cwd })).stdout).toContain(`HANDOFF_DIR="${shown}"`);
