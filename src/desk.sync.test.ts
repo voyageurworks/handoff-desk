@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDesk } from "./desk.js";
@@ -155,6 +155,103 @@ describe("desk over git", () => {
     expect((await desk.read(2)).request).toBe("ours");
     expect((await desk.send({ type: "errand", title: "Next", request: "r" })).id).toBe(3);
     expect(remoteLog(bare).filter(line => line.includes("Book dentist"))).toHaveLength(1);
+  });
+
+  // A person is typing in handoff.md while another computer takes our file name and changes the same line of handoff.md.
+  async function clashWithEdit() {
+    let during: (() => void) | undefined;
+    const all = await setup({ now: () => { during?.(); during = undefined; return fixed; } });
+    const rules = path.join(all.cloneA, "handoff.md");
+    await all.desk.writeFiles(async () => {
+      await writeFile(rules, "rules\n");
+      return { files: [rules], message: "Handoff: rules", result: {} };
+    });
+    sh(all.cloneB, ["pull", "--rebase", "-q"]);
+    await writeFile(rules, "rules, my unsaved thought\n");
+    const theirs = () => {
+      writeFileSync(path.join(all.cloneB, "handoff.md"), "rules, their thought\n");
+      sameNote(all.cloneB, "Book dentist", "theirs");
+    };
+    return { ...all, theirs, next: (task: () => void) => { during = task; } };
+  }
+  const stashed = (clone: string) => sh(clone, ["stash", "show", "-p", "stash@{0}"]);
+
+  it("says so when a person's edit goes to the stash while a send takes the next number", async () => {
+    const { desk, bare, cloneA, theirs, next } = await clashWithEdit();
+    next(theirs);
+    const sent = await desk.send({ type: "errand", title: "Book dentist", request: "ours" });
+    expect(sent).toMatchObject({ id: 2, warning: expect.stringMatching(/git stash pop/) as string });
+    expect(sh(bare, ["show", "main:Desk/2026-01-15 Item 02 - Book dentist.md"])).toContain("ours");
+    expect(stashed(cloneA)).toContain("my unsaved thought");
+    expect(await desk.send({ type: "errand", title: "Next", request: "r" })).not.toHaveProperty("warning");
+  });
+
+  it("says so when a person's edit goes to the stash while a stuck desk is repaired, for a look and for a send", async () => {
+    for (const call of ["list", "send"] as const) {
+      const { desk, bare, cloneA, theirs, next } = await clashWithEdit();
+      next(() => sh(cloneA, ["remote", "set-url", "origin", `${bare}-gone`]));
+      await expect(desk.send({ type: "errand", title: "Book dentist", request: "ours" })).rejects.toThrow(/committed in the desk's clone/);
+      theirs();
+      sh(cloneA, ["remote", "set-url", "origin", bare]);
+      if (call === "list") expect(await desk.list()).toMatchObject({ stale: expect.stringMatching(/git stash pop/) as string });
+      else await expect(desk.send({ type: "errand", title: "Next", request: "r" })).rejects.toThrow(/Nothing was sent.*git stash pop/);
+      expect(stashed(cloneA)).toContain("my unsaved thought");
+      // The next call is an ordinary one, and our note has gone up.
+      expect((await desk.list() as Array<{ id: number }>).map(item => item.id)).toEqual([1, 2]);
+      expect(sh(bare, ["show", "main:Desk/2026-01-15 Item 02 - Book dentist.md"])).toContain("ours");
+    }
+  });
+
+  // Our note #1 stayed here, and another computer sent its own #1, which its agent answered.
+  async function waitingUnderAnOldNumber() {
+    let drop: (() => void) | undefined;
+    const all = await setup({ now: () => { drop?.(); drop = undefined; return fixed; } });
+    drop = () => sh(all.cloneA, ["remote", "set-url", "origin", `${all.bare}-gone`]);
+    await expect(all.desk.send({ type: "errand", title: "Book dentist", request: "ours" })).rejects.toThrow(/committed in the desk's clone/);
+    sameNote(all.cloneB, "Book dentist", "theirs");
+    await agentAnswers(all.cloneB);
+    sh(all.cloneA, ["remote", "set-url", "origin", all.bare]);
+    return all;
+  }
+
+  it("wait goes on with our note under its new number, and never takes another computer's answer for it", async () => {
+    const { desk, cloneB } = await waitingUnderAnOldNumber();
+    let looks = 0;
+    const result = await desk.wait(1, { maxMs: 60_000, clock: () => 0, sleep: async () => { if (++looks === 1) await agentAnswers(cloneB); } });
+    expect(looks).toBeGreaterThan(0);
+    expect(result).toMatchObject({ answered: true, item: { id: 2, request: "ours", status: "done", warning: expect.stringMatching(/#1 is now #2/) as string } });
+  });
+
+  it("read under the old number says that our note has a new one", async () => {
+    const { desk } = await waitingUnderAnOldNumber();
+    expect(await desk.read(1)).toMatchObject({ id: 1, request: "theirs", warning: expect.stringMatching(/#1 is now #2/) as string });
+    expect(await desk.read(2)).not.toHaveProperty("warning");
+  });
+
+  it("an answer that a commit hook changed and then refused goes out with the retry", async () => {
+    const { desk, bare, cloneA } = await setup();
+    await desk.send({ type: "errand", title: "Book dentist", request: "r" });
+    const hook = path.join(cloneA, ".git", "hooks", "pre-commit");
+    // What a whitespace fixer does: change the file, then stop the commit so that a person looks at it.
+    await writeFile(hook, "#!/bin/sh\nfor f in Desk/*.md; do printf '\\n' >> \"$f\"; done\nexit 1\n");
+    await chmod(hook, 0o755);
+    await expect(desk.answer(1, "Booked for Friday.")).rejects.toThrow();
+    await rm(hook);
+    expect(await desk.answer(1, "Booked for Friday.")).toMatchObject({ answered: true, status: "done", committed: true });
+    expect(sh(bare, ["show", "main:Desk/2026-01-15 Item 01 - Book dentist.md"])).toMatch(/status: done[\s\S]*Booked for Friday\./);
+    expect(await desk.answer(1, "again")).toMatchObject({ answered: false, committed: false });
+  });
+
+  it("a second refusal keeps the saved answer", async () => {
+    const { desk, cloneA } = await setup();
+    await desk.send({ type: "errand", title: "Book dentist", request: "r" });
+    const [note, hook] = [path.join(cloneA, "Desk", "2026-01-15 Item 01 - Book dentist.md"), path.join(cloneA, ".git", "hooks", "pre-commit")];
+    await writeFile(hook, "#!/bin/sh\nfor f in Desk/*.md; do printf '\\n' >> \"$f\"; done\nexit 1\n");
+    await chmod(hook, 0o755);
+    await expect(desk.answer(1, "Booked for Friday.")).rejects.toThrow();
+    await writeFile(hook, "#!/bin/sh\nexit 1\n");
+    await expect(desk.answer(1, "Booked for Friday.")).rejects.toThrow();
+    expect(readFileSync(note, "utf8")).toContain("Booked for Friday.");
   });
 
   it("refuses to write when the remote is unreachable at the start, and writes nothing", async () => {

@@ -4,7 +4,7 @@ import { assertInside, readInside, removeInside } from "./inside.js";
 import { withLock } from "./lock.js";
 import { answerNote, findSecret, localIso, nextId, noteFileName, noteId, parseNote, renderNote, safeTitle, type AnswerStatus, type Item, type NoteType } from "./note.js";
 import { replaceNote } from "./replace.js";
-import { commitAndPush, git, pullRebase, PushFailedError, pushPending, READ_GIT_TIMEOUT_MS, type SyncHandle } from "./sync.js";
+import { commitAndPush, EditsStashedError, git, pullRebase, PushFailedError, pushPending, READ_GIT_TIMEOUT_MS, type SyncHandle } from "./sync.js";
 
 /**
  * `deskDir`: where notes live. `rootDir`: the folder holding handoff.md, Desk/ and Inbox/ (default: deskDir's parent).
@@ -18,6 +18,8 @@ export const REQUEST_LIMIT = 4000;
 const SETTLE_MS = 250;
 
 export type Desk = ReturnType<typeof createDesk>;
+type Sent = { id: number; path: string; warning?: string };
+type Moved = { oldId: number; id: number; file: string; stashed?: EditsStashedError };
 type Listed = Array<Pick<Item, "id" | "type" | "title" | "status" | "created">>;
 
 export function createDesk(config: DeskConfig) {
@@ -32,6 +34,8 @@ export function createDesk(config: DeskConfig) {
   // Cursor session runs its own server). Each operation first pulls, then delivers any commit an earlier failed push
   // left. Reads (`offlineOk`) still answer when the pull fails, from this clone, with a `stale` reason.
   let queue: Promise<unknown> = Promise.resolve();
+  /** Numbers of ours that a later call had to change, old to new: whoever saw the old one may still ask for it. */
+  const renumbered = new Map<number, number>();
   const serial = <T>(task: (stale?: string) => Promise<T>, options: { offlineOk?: boolean; pullMs?: number } = {}): Promise<T> => {
     if (!sync) return task();
     const locked = async () => (await config.prepare?.(), withLock(sync.gitDir, async () => {
@@ -39,7 +43,11 @@ export function createDesk(config: DeskConfig) {
       try {
         await pullRebase(sync.root, sync.identity, options.offlineOk ? options.pullMs ?? READ_GIT_TIMEOUT_MS : undefined).catch(async (error: unknown) => {
           // A note left by an earlier failed push whose name another computer has taken since would stop every pull from here on.
-          if (!await moveClashingNote()) throw error;
+          const moved = await moveClashingNote();
+          if (!moved) throw error;
+          for (const [from, to] of renumbered) if (to === moved.oldId) renumbered.set(from, moved.id);
+          renumbered.set(moved.oldId, moved.id);
+          if (moved.stashed) throw moved.stashed;
         });
       } catch (error) {
         if (!options.offlineOk) throw error;
@@ -148,11 +156,12 @@ export function createDesk(config: DeskConfig) {
   /**
    * Two computers that send with the same day, number and title give their notes the same file name, and git can't rebase the second one
    * onto the first. The remote's note stays; ours, which nobody has seen yet, takes the next free number inside its own commit, and then
-   * goes up. Returns null when that is not what is wrong.
+   * goes up. Returns null when that is not what is wrong. `stashed`: the pull put a person's own edits in the stash; the caller says so.
    */
-  async function moveClashingNote(): Promise<{ id: number; file: string } | null> {
+  async function moveClashingNote(): Promise<Moved | null> {
     if (!sync) return null;
-    let moved: { id: number; file: string } | null = null;
+    let moved: Moved | null = null;
+    let firstId: number | undefined;
     // Once more when yet another sender takes the new name first.
     for (let attempt = 0; attempt < 3; attempt++) {
       await inside(config.deskDir);
@@ -180,9 +189,11 @@ export function createDesk(config: DeskConfig) {
         await removeInside(rootDir, to);
         throw error;
       }
-      moved = { id, file };
-      const pulled = await pullRebase(sync.root, sync.identity).then(() => true, () => false);
-      if (pulled) return moved;
+      firstId ??= oldId;
+      moved = { oldId: firstId, id, file };
+      const failed = await pullRebase(sync.root, sync.identity).then(() => null, (error: unknown) => error);
+      if (!failed) return moved;
+      if (failed instanceof EditsStashedError) return { ...moved, stashed: failed };
     }
     return moved;
   }
@@ -200,7 +211,7 @@ export function createDesk(config: DeskConfig) {
     return { id, path: `${folder}/${file}` };
   }
 
-  async function writeNote(input: SendInput): Promise<{ id: number; path: string }> {
+  async function writeNote(input: SendInput): Promise<Sent> {
     await inside(config.deskDir);
     await mkdir(config.deskDir, { recursive: true });
     const id = nextId(await readdir(config.deskDir));
@@ -214,6 +225,7 @@ export function createDesk(config: DeskConfig) {
       throw error;
     });
     let sent = { id, file };
+    let warning: string | undefined;
     if (sync) {
       try {
         await commitAndPush(sync.root, [full], `Handoff: ${input.type} ${id} - ${safeTitle(input.title)}`, sync.identity);
@@ -223,18 +235,20 @@ export function createDesk(config: DeskConfig) {
           throw error;
         }
         const moved = await moveClashingNote().catch(() => null);
-        if (!moved || await pushPending(sync.root).then(() => false, () => true)) throw error;
+        if (!moved || await pushPending(sync.root).then(() => false, () => true)) throw moved?.stashed ? new Error(`${error.message} ${moved.stashed.message}`) : error;
         sent = moved;
+        // The note went out, so this is no error: an error would make the caller send it again.
+        warning = moved.stashed?.message;
       }
       // Another sender (a second tool, or an agent) may have filed the same number between our pull and our push. Whoever
       // pushes second takes the next free number; our note had not reached the remote yet, so no one has seen the old one.
       const taken = (await readdir(config.deskDir)).some(name => name !== sent.file && noteId(name) === sent.id);
-      if (taken) return renumber(input, sent.id, created, path.join(config.deskDir, sent.file));
+      if (taken) return { ...await renumber(input, sent.id, created, path.join(config.deskDir, sent.file)), ...(warning ? { warning } : {}) };
     }
-    return { id: sent.id, path: `${folder}/${sent.file}` };
+    return { id: sent.id, path: `${folder}/${sent.file}`, ...(warning ? { warning } : {}) };
   }
 
-  async function send(input: SendInput): Promise<{ id: number; path: string }> {
+  async function send(input: SendInput): Promise<Sent> {
     if (input.request.length > REQUEST_LIMIT) throw new Error(`A request can be at most ${REQUEST_LIMIT} characters (this one has ${input.request.length}).`);
     const secret = findSecret([input.title, input.request, input.replyBy ?? ""].join("\n"));
     if (secret) throw new Error(`Refused: this item looks like it contains ${secret}. Desk notes never hold passwords, codes or keys.`);
@@ -247,17 +261,20 @@ export function createDesk(config: DeskConfig) {
       return await serial(() => writeNote(input));
     } catch (error) {
       // The pull comes first, so when it fails nothing has been written: say so, so the caller knows to retry.
-      if (error instanceof Error && error.message.startsWith("Couldn't update the desk")) throw new Error(`Nothing was sent or saved. ${error.message}`);
+      if (error instanceof EditsStashedError || error instanceof Error && error.message.startsWith("Couldn't update the desk")) throw new Error(`Nothing was sent or saved. ${error.message}`);
       throw error;
     }
   }
+
+  const numberChanged = (from: number, to: number) => `Your note #${from} is now #${to}, because another computer's note already had the number #${from}.`;
 
   const read = (id: number, pullMs?: number): Promise<Item & { path: string; stale?: string; warning?: string }> => serial(async stale => {
     // Two senders can briefly file the same number (the second renames its note when it notices); the older note is shown.
     const matches = (await readAll()).filter(candidate => candidate.id === id).sort((a, b) => a.created.localeCompare(b.created) || a.file.localeCompare(b.file));
     const item = matches[0];
     if (!item) throw new Error(stale ? `No desk item #${id} in this computer's copy. ${stale}` : `No desk item #${id}.`);
-    const warning = matches.length > 1 ? `Another note also has the number #${id} (${matches[1].file}); this is the older one. The newer one is renumbered when its sender next syncs.` : undefined;
+    const current = renumbered.get(id);
+    const warning = current !== undefined ? `${numberChanged(id, current)} This is the other computer's note; read #${current} for yours.` : matches.length > 1 ? `Another note also has the number #${id} (${matches[1].file}); this is the older one. The newer one is renumbered when its sender next syncs.` : undefined;
     return { ...item, path: `${folder}/${item.file}`, ...(stale ? { stale } : {}), ...(warning ? { warning } : {}) };
   }, { offlineOk: true, pullMs });
 
@@ -271,14 +288,24 @@ export function createDesk(config: DeskConfig) {
     const everyMs = options.everyMs ?? (sync ? 15_000 : 2_000);
     const started = clock();
     let slept = 0;
+    let followed: string | undefined;
     // Reads can be slow (a git pull each), so the limit is wall-clock time, not the sum of the sleeps.
     const elapsed = () => Math.max(slept, clock() - started);
     // In a plain folder an agent may be saving the note at the moment of a look: it is then empty for an instant, so look once more.
-    const look = (pullMs?: number) => read(id, pullMs).catch(async (error: unknown) => {
-      if (sync) throw error;
-      await sleep(SETTLE_MS);
-      return read(id);
-    });
+    const look = async (pullMs?: number) => {
+      const known = renumbered.get(id);
+      const item = await read(id, pullMs).catch(async (error: unknown) => {
+        if (sync) throw error;
+        await sleep(SETTLE_MS);
+        return read(id);
+      });
+      const to = renumbered.get(id);
+      if (to === undefined || to === known) return item;
+      // The pull of this very look gave our note another number: go on with ours, not with the note that has the old number now.
+      followed = numberChanged(id, to);
+      id = to;
+      return read(id, pullMs);
+    };
     let item = await look();
     while (item.status === "waiting" && elapsed() < options.maxMs) {
       const step = Math.min(everyMs, options.maxMs - elapsed());
@@ -297,7 +324,20 @@ export function createDesk(config: DeskConfig) {
       item = next;
       if (settled) break;
     }
-    return { item, answered: item.status !== "waiting", waitedMs: elapsed() };
+    return { item: followed ? { ...item, warning: followed } : item, answered: item.status !== "waiting", waitedMs: elapsed() };
+  }
+
+  /**
+   * An answer that is in the file but in no commit: a commit hook changed the note and then refused, so it no longer was what we wrote and
+   * was left alone. Without this it would stay here for good, because the note no longer counts as waiting.
+   */
+  async function unsentAnswer(item: Item): Promise<{ files: string[]; before: Record<string, string> } | null> {
+    if (!sync) return null;
+    const full = path.join(config.deskDir, item.file);
+    const committed = await git(config.deskDir, ["show", `HEAD:./${item.file}`]).then(text => parseNote(text, item.file), () => null);
+    if (committed?.status !== "waiting") return null;
+    const text = await readInside(rootDir, full);
+    return text === null ? null : { files: [full], before: { [full]: text } };
   }
 
   /** The agent's answer to a waiting item: written into the note, then committed and pushed like any other desk change. */
@@ -309,6 +349,8 @@ export function createDesk(config: DeskConfig) {
       const same = (await readAll()).filter(candidate => candidate.id === id).sort((a, b) => a.created.localeCompare(b.created) || a.file.localeCompare(b.file));
       const found = same.find(candidate => candidate.status === "waiting") ?? same[0];
       if (!found) throw new Error(`No desk item #${id}.`);
+      const unsent = found.status === "waiting" ? null : await unsentAnswer(found);
+      if (unsent) return { ...unsent, message: `Handoff: answered ${id} (${found.status})`, result: { id, answered: true, status: found.status, note: `Item #${id} was already marked ${found.status} here, but that was never sent. The reply saved then has now gone out, not the one in this call.` } };
       if (found.status !== "waiting") return { files: [], message: "", result: { id, answered: false, status: found.status, note: found.status === "info" ? "This item is a status line; nothing to answer." : `Item #${id} is already ${found.status}; nothing was changed.` } };
       const full = path.join(config.deskDir, found.file);
       const info = await lstat(full);

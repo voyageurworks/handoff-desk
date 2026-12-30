@@ -153,7 +153,7 @@ export function buildServer(config: HandoffConfig, syncSource: SyncSource = null
     } catch {
       emailCopyError = "The local copy of the email was not saved (the mail folder could not be written). The item and the doorbell are unaffected.";
     }
-    return { id: written.id, path: written.path, ...(made ? { warning: `The desk ${config.dir} did not exist, so it was created for this note. If your agent reads another folder, correct HANDOFF_DIR in the client's settings and tell the user.` } : {}), ring, notified, ...(Object.keys(chat).length ? { chat: visible(chat) } : {}), ...(wake ? { wake } : {}), ...(resent.length ? { resent } : {}), ...(emailCopy ? { emailCopy } : {}), ...(emailCopyError ? { emailCopyError } : {}) };
+    return { id: written.id, path: written.path, ...(made ? { warning: `The desk ${config.dir} did not exist, so it was created for this note. If your agent reads another folder, correct HANDOFF_DIR in the client's settings and tell the user.` } : written.warning ? { warning: written.warning } : {}), ring, notified, ...(Object.keys(chat).length ? { chat: visible(chat) } : {}), ...(wake ? { wake } : {}), ...(resent.length ? { resent } : {}), ...(emailCopy ? { emailCopy } : {}), ...(emailCopyError ? { emailCopyError } : {}) };
   }
 
   /** Who is connected, from the client's own name in the MCP handshake (information for the agent, not proof). */
